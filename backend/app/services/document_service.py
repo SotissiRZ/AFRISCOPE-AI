@@ -20,6 +20,7 @@ from app.ingestion.errors import ExtractionError, IngestionError
 from app.ingestion.extractor import Extractor, PdfExtractor
 from app.ingestion.indexer import replace_chunks
 from app.ingestion.loaders import validate_upload
+from app.rag.embeddings import Embedder, get_embedder
 from app.services import audit
 from app.services.storage import LocalFileStorage
 
@@ -58,7 +59,7 @@ class DocumentService:
         *,
         settings: Settings | None = None,
         extractor: Extractor | None = None,
-        chunker: Chunker | None = None,
+        embedder: Embedder | None = None,
     ) -> None:
         settings = settings or get_settings()
         self.session = session
@@ -66,8 +67,11 @@ class DocumentService:
         self.max_bytes = settings.max_upload_bytes
         self.max_pages = settings.max_pdf_pages
         self.extractor = extractor or PdfExtractor()
-        self.chunker = chunker or Chunker(
-            ChunkingConfig(settings.chunk_max_tokens, settings.chunk_overlap_tokens)
+        self.embedder = embedder or get_embedder()
+        # Le découpage compte les tokens avec le tokenizer du modèle d'embedding.
+        self.chunker = Chunker(
+            ChunkingConfig(settings.chunk_max_tokens, settings.chunk_overlap_tokens),
+            count_tokens=self.embedder.count_tokens,
         )
 
     # --- Import -------------------------------------------------------------
@@ -217,7 +221,11 @@ class DocumentService:
             if not chunks:
                 raise ExtractionError("Aucun passage exploitable n'a pu être extrait.")
             chunk_count = replace_chunks(
-                self.session, document, chunks, extractor_version=extracted.extractor
+                self.session,
+                document,
+                chunks,
+                extractor_version=extracted.extractor,
+                embedder=self.embedder,
             )
             document.processing_status = ProcessingStatus.INDEXED
             audit.record(
@@ -232,6 +240,7 @@ class DocumentService:
                     "pages_without_text": extracted.pages_without_text,
                     "extractor": extracted.extractor,
                     "chunker": CHUNKER_VERSION,
+                    "embedding_model": self.embedder.model_name,
                 },
             )
             self.session.commit()

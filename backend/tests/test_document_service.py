@@ -22,6 +22,7 @@ from app.services.document_service import (
     DocumentService,
     DuplicateDocumentError,
 )
+from app.rag.embeddings import HashingEmbedder
 from app.services.storage import LocalFileStorage
 from scripts.pdf_builder import PdfBuilder
 from tests.factories import make_actor, make_department, make_org
@@ -49,7 +50,7 @@ def storage(tmp_path: Path) -> LocalFileStorage:
 
 @pytest.fixture
 def service(db_session: Session, storage: LocalFileStorage) -> DocumentService:
-    return DocumentService(db_session, storage)
+    return DocumentService(db_session, storage, embedder=HashingEmbedder())
 
 
 def count(session: Session, model, *where) -> int:
@@ -102,6 +103,8 @@ def test_ingest_indexes_chunks_with_metadata(
     risk = next(c for c in chunks if c.section_title == "3. Risques")
     assert risk.extra_metadata["section_path"] == ["Rapport financier T1 2026", "3. Risques"]
     assert risk.extra_metadata["chunker"] and risk.extra_metadata["extractor"].startswith("pymupdf")
+    assert all(c.embedding is not None and len(c.embedding) == 768 for c in chunks)
+    assert {c.embedding_model for c in chunks} == {HashingEmbedder.model_name}
     assert actions(db_session, doc.id) == ["document.uploaded", "document.indexed"]
 
 
@@ -177,7 +180,9 @@ def test_unexpected_failure_hides_internal_details(db_session, storage, report_p
             raise RuntimeError("C:\\chemin\\interne\\secret")
 
     actor = make_actor(db_session, make_org(db_session))
-    result = DocumentService(db_session, storage, extractor=BrokenExtractor()).ingest(
+    result = DocumentService(
+        db_session, storage, extractor=BrokenExtractor(), embedder=HashingEmbedder()
+    ).ingest(
         actor, "a.pdf", report_pdf
     )
     assert result.status is ProcessingStatus.ERROR
