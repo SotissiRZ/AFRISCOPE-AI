@@ -92,7 +92,9 @@ class PdfBuilder:
                 )
         if self.title:
             self._doc.set_metadata({"title": self.title, "producer": "AfriScope demo"})
-        return self._doc.tobytes(garbage=3, deflate=True)
+        # no_new_id : pas d'identifiant /ID aléatoire, le même contenu donne les mêmes
+        # octets (empreinte stable, donc détection des doublons reproductible).
+        return self._doc.tobytes(garbage=3, deflate=True, no_new_id=True)
 
     # --- Mise en page -------------------------------------------------------
 
