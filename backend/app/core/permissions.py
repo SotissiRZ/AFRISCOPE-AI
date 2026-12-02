@@ -13,7 +13,11 @@ class Permission(StrEnum):
     PLATFORM_ADMIN = "platform:admin"
     ORGANIZATION_MANAGE = "organization:manage"
     USERS_MANAGE = "users:manage"
-    DOCUMENTS_READ = "documents:read"
+    DOCUMENTS_READ = "documents:read"  # documents publics et internes
+    # Habilitations : accès aux documents classifiés (voir core/access.py).
+    DOCUMENTS_READ_CONFIDENTIAL_DEPARTMENT = "documents:read_confidential:department"
+    DOCUMENTS_READ_CONFIDENTIAL = "documents:read_confidential"
+    DOCUMENTS_READ_RESTRICTED = "documents:read_restricted"
     DOCUMENTS_UPLOAD = "documents:upload"
     DOCUMENTS_DELETE = "documents:delete"
     CHAT_USE = "chat:use"
@@ -43,6 +47,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             P.ORGANIZATION_MANAGE,
             P.USERS_MANAGE,
             P.DOCUMENTS_READ,
+            P.DOCUMENTS_READ_CONFIDENTIAL,
             P.DOCUMENTS_UPLOAD,
             P.DOCUMENTS_DELETE,
             P.CHAT_USE,
@@ -52,6 +57,8 @@ DEFAULT_ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
     RoleName.EXECUTIVE: frozenset(
         {
             P.DOCUMENTS_READ,
+            P.DOCUMENTS_READ_CONFIDENTIAL,
+            P.DOCUMENTS_READ_RESTRICTED,
             P.CHAT_USE,
             P.ANALYTICS_ORGANIZATION,
             P.REPORTS_CREATE,
@@ -61,6 +68,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
     RoleName.DEPARTMENT_MANAGER: frozenset(
         {
             P.DOCUMENTS_READ,
+            P.DOCUMENTS_READ_CONFIDENTIAL_DEPARTMENT,
             P.DOCUMENTS_UPLOAD,
             P.CHAT_USE,
             P.ANALYTICS_DEPARTMENT,
