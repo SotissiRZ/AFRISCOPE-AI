@@ -77,13 +77,16 @@ class OllamaChatModel:
             response = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_s)
             response.raise_for_status()
             body = response.json()
+            # Avant l'analyse : un JSON coupé échouerait sinon avec un message trompeur.
+            if body.get("done_reason") == "length":
+                raise LLMError(
+                    f"Réponse du modèle tronquée (limite de {payload['options']['num_predict']} tokens atteinte)."
+                )
             data = json.loads(body["message"]["content"])
         except httpx.TimeoutException as exc:
             raise LLMError(f"Le modèle n'a pas répondu en {self.timeout_s:.0f} s.") from exc
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             raise LLMError("Le modèle de langage local est indisponible ou a mal répondu.") from exc
-        if body.get("done_reason") == "length":
-            raise LLMError("Réponse du modèle tronquée (limite de longueur atteinte).")
         if not isinstance(data, dict):
             raise LLMError("Réponse du modèle non conforme au schéma.")
         return LLMResult(
