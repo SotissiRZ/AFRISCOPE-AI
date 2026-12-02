@@ -1,3 +1,6 @@
+# PyTorch en version CPU (la version CUDA pèse plus de 2 Go et le GPU n'est pas utilisable)
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # API
 fastapi==0.165.0
 uvicorn[standard]==0.55.0
@@ -13,6 +16,12 @@ pgvector==0.5.1
 
 # Ingestion (PyMuPDF : licence AGPL-3.0, voir docs/decisions.md)
 pymupdf==2.2
+
+# RAG : embeddings (intfloat/multilingual-e5-base)
+torch==2.15.0+cpu
+sentence-transformers==6.3.0
+transformers==5.25.0
+tokenizers==0.23.3
 
 # Tests
 pytest==9.2.0
