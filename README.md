@@ -1,0 +1,54 @@
+# AfriScope Intelligence
+
+> L'intelligence opérationnelle des entreprises africaines.
+
+Plateforme locale d'intelligence d'entreprise fondée sur le RAG et une architecture
+agentique orchestrée. Local-first, open source, sans dépendance obligatoire à une API cloud.
+
+## État d'avancement
+
+| Phase | Contenu | État |
+|---|---|---|
+| 0 | Compatibilité matérielle | ✅ voir [docs/phase0-compatibilite.md](docs/phase0-compatibilite.md) |
+| 1 | Fondations : backend FastAPI, PostgreSQL + pgvector, migrations | 🚧 en cours |
+| 2 | Ingestion PDF | ⏳ |
+| 3 | RAG sourcé | ⏳ |
+| 4–8 | Agents, orchestration, métier, interface, stabilisation | ⏳ |
+
+MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
+
+## Prérequis
+
+- Python 3.13 (éviter 3.15 : roues ML pas toujours disponibles)
+- Docker Desktop
+- Git
+
+## Démarrage rapide
+
+```powershell
+# 1. Variables d'environnement
+Copy-Item .env.example .env
+
+# 2. Base de données (PostgreSQL 17 + pgvector, port 5433)
+docker compose up -d db
+
+# 3. Backend
+cd backend
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\alembic upgrade head
+.venv\Scripts\uvicorn app.main:app --reload
+```
+
+- API : http://localhost:8000
+- Documentation OpenAPI : http://localhost:8000/docs
+
+## Tests
+
+```powershell
+cd backend
+.venv\Scripts\pytest
+```
+
+Les tests marqués `db` nécessitent le conteneur PostgreSQL démarré ; ils sont ignorés
+automatiquement s'il n'est pas joignable.
