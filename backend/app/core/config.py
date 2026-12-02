@@ -33,9 +33,14 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=50, gt=0)
     max_pdf_pages: int = Field(default=1000, gt=0)
 
-    # Découpage : hypothèses de départ du cahier des charges (5.2), à mesurer.
-    chunk_max_tokens: int = Field(default=500, ge=50)
-    chunk_overlap_tokens: int = Field(default=100, ge=0)
+    # Embeddings. Modèles téléchargés dans models_dir (sur D:, ignoré par git).
+    embedding_model: str = "intfloat/multilingual-e5-base"
+    models_dir: Path = REPO_ROOT / "models"
+
+    # Découpage, en tokens du modèle d'embedding : 450 + préfixe « passage: » et
+    # tokens spéciaux restent sous la limite de 512 d'e5-base (rien n'est tronqué).
+    chunk_max_tokens: int = Field(default=450, ge=50)
+    chunk_overlap_tokens: int = Field(default=80, ge=0)
 
     @property
     def max_upload_bytes(self) -> int:
