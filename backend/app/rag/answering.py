@@ -140,13 +140,13 @@ class RagAnswer:
 _TAG = re.compile(r"</?\s*sources?\b", re.IGNORECASE)
 
 
-def _neutralize(text: str) -> str:
+def neutralize(text: str) -> str:
     """Empêche un document de fermer ou d'ouvrir une balise source (injection)."""
     return _TAG.sub(lambda m: m.group(0).replace("<", "‹"), text)
 
 
 def _attr(value: str | None) -> str:
-    return _neutralize(value or "").replace('"', "'").replace("\n", " ")
+    return neutralize(value or "").replace('"', "'").replace("\n", " ")
 
 
 def build_user_prompt(question: str, passages: list[RetrievedPassage]) -> str:
@@ -155,7 +155,7 @@ def build_user_prompt(question: str, passages: list[RetrievedPassage]) -> str:
         pages = f"{p.page_start}" if p.page_start == p.page_end else f"{p.page_start}-{p.page_end}"
         blocks.append(
             f'<source id="{number}" document="{_attr(p.filename)}" page="{pages}" '
-            f'section="{_attr(p.section_title)}">\n{_neutralize(p.content)}\n</source>'
+            f'section="{_attr(p.section_title)}">\n{neutralize(p.content)}\n</source>'
         )
     return "<sources>\n" + "\n".join(blocks) + "\n</sources>\n\nQuestion : " + question.strip()
 
@@ -262,6 +262,31 @@ def generate_answer(model: ChatModel, question: str, passages: list[RetrievedPas
     answer.model = result.model
     answer.timings = {"generation_s": result.duration_s}
     return answer
+
+
+def outcome_steps(answer: RagAnswer) -> list[dict[str, Any]]:
+    """Étapes de génération et de vérification, pour le journal d'exécution."""
+    steps: list[dict[str, Any]] = []
+    if "generation_s" in answer.timings or answer.status is AnswerStatus.FAILED:
+        steps.append(
+            {
+                "step": "generation",
+                "model": answer.model,
+                "duration_s": round(answer.timings.get("generation_s", 0.0), 3),
+            }
+        )
+    steps.append(
+        {
+            "step": "verification",
+            "status": answer.status.value,
+            "reason": answer.reason,
+            "facts": len(answer.facts),
+            "unverified_facts": sum(not f.verified for f in answer.facts),
+            "warnings": len(answer.warnings),
+            "citations": [c.number for c in answer.citations],
+        }
+    )
+    return steps
 
 
 class RagPipeline:

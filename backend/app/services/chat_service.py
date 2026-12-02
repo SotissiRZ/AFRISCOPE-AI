@@ -11,6 +11,7 @@ Chaque question enregistre :
 import time
 import uuid
 from datetime import UTC, datetime
+from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,11 +24,18 @@ from app.database.models import (
     Message,
     MessageRole,
 )
-from app.rag.answering import AnswerStatus, RagAnswer, RagPipeline
+from app.rag.answering import AnswerStatus, RagAnswer, outcome_steps
 from app.services import audit
 
 MAX_QUESTION_CHARS = 2000
-AGENT_NAME = "rag_pipeline"
+
+
+class Answerer(Protocol):
+    """Chaîne RAG simple (`RagPipeline`) ou agent (`KnowledgeAgent`)."""
+
+    name: str
+
+    def answer(self, actor: Actor, question: str) -> RagAnswer: ...
 
 
 class InvalidQuestion(ValueError):
@@ -39,7 +47,7 @@ class ConversationNotFound(Exception):
 
 
 class ChatService:
-    def __init__(self, session: Session, pipeline: RagPipeline) -> None:
+    def __init__(self, session: Session, pipeline: Answerer) -> None:
         self.session = session
         self.pipeline = pipeline
 
@@ -84,13 +92,13 @@ class ChatService:
             AgentExecution(
                 organization_id=actor.organization_id,
                 conversation_id=conversation.id,
-                agent_name=AGENT_NAME,
+                agent_name=self.pipeline.name,
                 status=(
                     ExecutionStatus.FAILED
                     if answer.status is AnswerStatus.FAILED
                     else ExecutionStatus.SUCCEEDED
                 ),
-                execution_trace=_trace(answer),
+                execution_trace=answer.trace or _trace(answer),
                 duration_ms=duration_ms,
             )
         )
@@ -100,7 +108,11 @@ class ChatService:
             "chat.question",
             resource_type="conversation",
             resource_id=conversation.id,
-            details={"status": answer.status.value, "citations": len(answer.citations)},
+            details={
+                "status": answer.status.value,
+                "citations": len(answer.citations),
+                "agent": self.pipeline.name,
+            },
         )
         self.session.commit()
         return answer, conversation.id
@@ -128,6 +140,7 @@ class ChatService:
 
 
 def _trace(answer: RagAnswer) -> list[dict]:
+    """Trace de la chaîne RAG simple ; un agent fournit la sienne dans `answer.trace`."""
     steps: list[dict] = [
         {
             "step": "retrieval",
@@ -145,23 +158,4 @@ def _trace(answer: RagAnswer) -> list[dict]:
             ],
         }
     ]
-    if "generation_s" in answer.timings or answer.status is AnswerStatus.FAILED:
-        steps.append(
-            {
-                "step": "generation",
-                "model": answer.model,
-                "duration_s": round(answer.timings.get("generation_s", 0.0), 3),
-            }
-        )
-    steps.append(
-        {
-            "step": "verification",
-            "status": answer.status.value,
-            "reason": answer.reason,
-            "facts": len(answer.facts),
-            "unverified_facts": sum(not f.verified for f in answer.facts),
-            "warnings": len(answer.warnings),
-            "citations": [c.number for c in answer.citations],
-        }
-    )
-    return steps
+    return steps + outcome_steps(answer)
