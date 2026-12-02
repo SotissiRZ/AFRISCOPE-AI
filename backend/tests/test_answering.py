@@ -140,6 +140,16 @@ def test_abstention_returns_no_citation(data: dict) -> None:
     assert answer.citations == [] and answer.facts == []
 
 
+def test_empty_output_is_distinguished_from_a_real_abstention() -> None:
+    empty = model_output(faits=[], reponse="")
+    answer = validate_answer(empty, PASSAGES)
+    assert answer.status is AnswerStatus.ABSTAINED
+    assert answer.reason == "empty_model_output"
+
+    declared = model_output(faits=[], abstention=True, informations_manquantes=["l'effectif"])
+    assert validate_answer(declared, PASSAGES).reason == "model_abstained"
+
+
 # --- Pipeline -----------------------------------------------------------------------------
 
 

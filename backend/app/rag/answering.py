@@ -224,16 +224,20 @@ def validate_answer(data: dict[str, Any], passages: list[RetrievedPassage]) -> R
         warnings.append("La synthèse contient des chiffres absents des sources : " + ", ".join(unsupported))
 
     abstained = bool(data.get("abstention")) or not (facts or deductions)
+    missing_information = _strings(data.get("informations_manquantes"))
+    # Sortie vide sans abstention déclarée : défaillance du décodage contraint, pas un
+    # vrai « je ne sais pas ». On s'abstient par prudence, mais la trace le distingue.
+    empty = not (facts or deductions or answer or missing_information or data.get("abstention"))
     return RagAnswer(
         status=AnswerStatus.ABSTAINED if abstained else AnswerStatus.ANSWERED,
         answer=(answer or ABSTENTION_MESSAGE) if abstained else answer,
         facts=[] if abstained else facts,
         deductions=[] if abstained else deductions,
         contradictions=_strings(data.get("contradictions")),
-        missing_information=_strings(data.get("informations_manquantes")),
+        missing_information=missing_information,
         citations=[] if abstained else citations,
         warnings=warnings,
-        reason="model_abstained" if abstained else None,
+        reason=("empty_model_output" if empty else "model_abstained") if abstained else None,
     )
 
 
