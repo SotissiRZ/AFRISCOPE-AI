@@ -1,6 +1,6 @@
 # Décisions techniques et points ouverts
 
-Mis à jour à la fin de la phase 2 (2026-12-02).
+Mis à jour à la fin de la phase 3 (2026-12-02).
 
 ## Décisions prises
 
@@ -16,6 +16,10 @@ Mis à jour à la fin de la phase 2 (2026-12-02).
 | Doublons | Refus d'un fichier de même SHA-256 dans la même organisation | Évite les passages en double dans les réponses |
 | PDF numérisés | Statut `error` avec message explicite | OCR (Tesseract) non installé, facultatif pour le MVP |
 | Détection des tableaux | Seulement sur les pages qui contiennent des tracés | `find_tables` charge un modèle ONNX (~0,5 s par page) |
+| Embeddings | `multilingual-e5-base`, passages de 450 tokens réels au plus (80 de chevauchement) | Mesurés avec le vrai tokenizer : rien n'est tronqué sous la limite de 512 |
+| Accès par classification | Matrice ci-dessous, appliquée en SQL (`app/core/access.py`) | Un passage interdit n'atteint jamais le LLM |
+| LLM | `qwen3:4b` (Q4) via Ollama, CPU seul, mode réflexion désactivé | Mesuré : 2,9 tokens/s sur CPU contre 2,3 avec déchargement partiel sur la MX330 |
+| Seuil d'abstention | `RAG_MIN_SIMILARITY=0.80` | Écarte les questions hors sujet sans appeler le LLM ; la zone grise est laissée au modèle et à la vérification |
 
 ## Points à trancher
 
@@ -28,29 +32,7 @@ le code source ou d'acheter une licence.
 Mesure prise : l'extraction passe par l'interface `Extractor` (`app/ingestion/extractor.py`).
 Alternatives permissives : `pdfplumber` (MIT), `pypdf` (BSD).
 
-### 2. Taille des passages et limite du modèle d'embedding — phase 3
-
-Le cahier des charges propose 500 à 800 tokens par passage. Or
-`intfloat/multilingual-e5-base` tronque au-delà de **512 tokens** : le texte dépassant
-cette limite serait ignoré par la recherche sémantique.
-
-Le découpage utilise pour l'instant un compteur approximatif (mots + ponctuation).
-Un tokenizer sous-mots en produit environ 1,2 à 1,5 fois plus en français.
-Avec le réglage actuel (`CHUNK_MAX_TOKENS=500`), un passage de cette taille dépasserait
-donc la limite d'e5-base.
-
-Options pour la phase 3, à mesurer avec le vrai tokenizer :
-- **e5-base** (768 dimensions, rapide sur CPU) avec des passages d'environ 300 à 350 tokens approximatifs ;
-- **bge-m3** (1024 dimensions, jusqu'à 8192 tokens, plus lent sur CPU), avec une
-  migration de la colonne `embedding`.
-
-Sur le corpus de démonstration, les passages font aujourd'hui 38 à 216 tokens
-approximatifs, car les sections sont courtes.
-
-### 3. Politique d'accès par classification — avant la recherche (phase 3)
-
-Les passages portent déjà `classification` et `department_id`. Les règles de visibilité
-restent à valider. Proposition :
+### 2. Matrice d'accès (appliquée en phase 3)
 
 | Rôle | public | internal | confidential | restricted |
 |---|---|---|---|---|
@@ -60,8 +42,16 @@ restent à valider. Proposition :
 | Administrateur organisation | ✅ | ✅ | ✅ | ❌ |
 | Administrateur plateforme | ❌ | ❌ | ❌ | ❌ |
 
-Cette règle sera appliquée par une seule fonction de filtrage, utilisée à la fois par la
-liste des documents et par la recherche.
+À valider avec un utilisateur pilote : faut-il qu'un administrateur d'organisation voie
+les documents `restricted` ? Le changer revient à modifier `DEFAULT_ROLE_PERMISSIONS`
+et à ajouter une migration.
+
+### 3. Reranker — non implémenté, à réévaluer
+
+Le cahier des charges prévoit un reranking. Sur le corpus de démonstration, la recherche
+hybride atteint déjà Recall@3 = 0,97 et Recall@5 = 1,00. Un cross-encoder ajouterait
+environ 1 Go de RAM et plusieurs secondes par question sur CPU, sans gain mesurable.
+À réévaluer sur un corpus réel plus volumineux, avec `scripts.evaluate_rag`.
 
 ### 4. Limites d'import
 
@@ -70,7 +60,10 @@ Valeurs par défaut : 50 Mo et 1000 pages par fichier (`MAX_UPLOAD_MB`, `MAX_PDF
 ### 5. Comportements à connaître
 
 - Si une réindexation échoue, les anciens passages sont conservés et le document passe
-  en `error`. La recherche ne devra interroger que les documents `indexed`.
-- Les sections très courtes donnent des passages courts : leur effet sur la qualité de
-  la recherche sera mesuré en phase 3.
+  en `error`. La recherche n'interroge que les documents `indexed`.
 - Une mise en page sur plusieurs colonnes est lue ligne par ligne.
+- Une réponse prend 1 à 2 minutes sur CPU. La RAM est le facteur limitant : le modèle
+  occupe environ 3 Go, et fermer les applications gourmandes (navigateur, IDE) accélère
+  nettement la génération.
+- Les calculs (sommes, écarts) faits par le LLM sont signalés comme non vérifiés. Les
+  outils de calcul déterministes arrivent en phase 6.
