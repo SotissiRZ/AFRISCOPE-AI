@@ -13,7 +13,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 1 | Fondations : backend FastAPI, PostgreSQL + pgvector, migrations | ✅ |
 | 2 | Ingestion PDF : validation, extraction, nettoyage, découpage, indexation | ✅ |
 | 3 | RAG sourcé : recherche hybride, réponses citées, abstention | ✅ voir [docs/phase3-rag.md](docs/phase3-rag.md) |
-| 4–8 | Agents, orchestration, métier, interface, stabilisation | ⏳ |
+| 4 | Premier agent : outil de recherche, état, limites, conditions d'arrêt | ✅ voir [docs/phase4-agent.md](docs/phase4-agent.md) |
+| 5–8 | Orchestration, métier, interface, stabilisation | ⏳ |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
@@ -74,6 +75,10 @@ Poser une question (comptes : `daf`, `collaborateur`, `admin`) :
 ```powershell
 .venv\Scripts\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
 .venv\Scripts\python -m scripts.evaluate_rag   # métriques de recherche et calibrage
+
+# Agent de recherche (phase 4) : affiche ses étapes et décisions
+.venv\Scripts\python -m scripts.ask --org kora --agent "Quel est le solde de trésorerie et qui approuve un achat de 3 millions ?"
+.venv\Scripts\python -m scripts.evaluate_agent --jeu composite   # RAG simple contre agent
 ```
 
 ## Pipeline d'ingestion

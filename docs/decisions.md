@@ -1,6 +1,6 @@
 # Décisions techniques et points ouverts
 
-Mis à jour à la fin de la phase 3 (2026-12-02).
+Mis à jour à la fin de la phase 4 (2026-12-02).
 
 ## Décisions prises
 
@@ -20,6 +20,10 @@ Mis à jour à la fin de la phase 3 (2026-12-02).
 | Accès par classification | Matrice ci-dessous, appliquée en SQL (`app/core/access.py`) | Un passage interdit n'atteint jamais le LLM |
 | LLM | `qwen3:4b` (Q4) via Ollama, CPU seul, mode réflexion désactivé | Mesuré : 2,9 tokens/s sur CPU contre 2,3 avec déchargement partiel sur la MX330 |
 | Seuil d'abstention | `RAG_MIN_SIMILARITY=0.80` | Écarte les questions hors sujet sans appeler le LLM ; la zone grise est laissée au modèle et à la vérification |
+| Premier agent | Boucle Python explicite, sans LangGraph | Un seul agent et un seul outil : LangGraph arrive en phase 5 avec le superviseur ; l'état est déjà conçu pour y être repris |
+| Choix d'action | Sortie JSON contrainte (`anyOf`, une forme par action) plutôt que l'appel d'outils natif | Aucune action hors liste possible, même avec un modèle de 4B ; même mécanisme que la phase 3 |
+| Longueurs générées | Plafonnées dans le schéma (`maxLength`), pas seulement dans le prompt | Mesuré : la consigne seule laissait `qwen3:4b` écrire 300 tokens (120 s) avant de décider |
+| Comportement par défaut | Chaîne RAG simple ; agent en option (`--agent`) | Mesuré : 4/4 pour les deux sur les questions en deux parties, l'agent n'apporte rien sur ce corpus (cahier, section 13) |
 
 ## Points à trancher
 
@@ -53,11 +57,22 @@ hybride atteint déjà Recall@3 = 0,97 et Recall@5 = 1,00. Un cross-encoder ajou
 environ 1 Go de RAM et plusieurs secondes par question sur CPU, sans gain mesurable.
 À réévaluer sur un corpus réel plus volumineux, avec `scripts.evaluate_rag`.
 
-### 4. Limites d'import
+### 4. Agent de recherche — à réévaluer sur le corpus réel
+
+Sur le corpus de démonstration, l'agent ne fait pas mieux que la chaîne RAG simple
+(voir [phase4-agent.md](phase4-agent.md)). Deux mesures restent à faire :
+
+- les 24 questions simples, dont les questions sans réponse (`--jeu simple`, ~1 h 30) ;
+- un corpus plus volumineux, où une question composée disperse ses réponses.
+
+Si l'agent n'y gagne toujours rien, la phase 5 devra le justifier autrement (choix entre
+recherche documentaire et outils de calcul) plutôt que par la recherche seule.
+
+### 5. Limites d'import
 
 Valeurs par défaut : 50 Mo et 1000 pages par fichier (`MAX_UPLOAD_MB`, `MAX_PDF_PAGES`).
 
-### 5. Comportements à connaître
+### 6. Comportements à connaître
 
 - Si une réindexation échoue, les anciens passages sont conservés et le document passe
   en `error`. La recherche n'interroge que les documents `indexed`.
