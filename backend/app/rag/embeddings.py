@@ -42,7 +42,7 @@ class E5Embedder:
         self.model_name = model_name
         self.batch_size = batch_size
         self._model = SentenceTransformer(model_name, device="cpu", cache_folder=str(cache_dir))
-        self.dimension = self._model.get_sentence_embedding_dimension()
+        self.dimension = self._model.get_embedding_dimension()
         if self.dimension != EMBEDDING_DIM:
             raise ValueError(
                 f"{model_name} produit des vecteurs de {self.dimension} dimensions, "
