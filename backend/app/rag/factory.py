@@ -16,6 +16,8 @@ def build_chat_model(settings: Settings | None = None) -> ChatModel:
         settings.llm_model,
         temperature=settings.llm_temperature,
         num_ctx=settings.llm_num_ctx,
+        num_predict=settings.llm_num_predict,
+        num_gpu=settings.llm_num_gpu,
         timeout_s=settings.llm_timeout_s,
     )
 

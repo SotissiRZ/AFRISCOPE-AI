@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     llm_temperature: float = Field(default=0.1, ge=0, le=1)  # factuel, peu créatif
     llm_num_ctx: int = Field(default=4096, ge=1024)  # 4 passages de 450 tokens + consignes
     llm_timeout_s: float = Field(default=300, gt=0)  # inférence CPU : prévoir large
+    llm_num_predict: int = Field(default=600, ge=64)  # longueur max de la réponse JSON
+    llm_num_gpu: int | None = 0  # 0 = CPU seul (mesuré plus rapide que la MX330)
 
     # Recherche et réponse.
     rag_top_k: int = Field(default=4, ge=1, le=10)  # chaque passage ajouté coûte ~10 s sur CPU

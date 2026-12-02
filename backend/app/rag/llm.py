@@ -40,12 +40,16 @@ class OllamaChatModel:
         *,
         temperature: float = 0.1,
         num_ctx: int = 4096,
+        num_predict: int = 600,
+        num_gpu: int | None = 0,
         timeout_s: float = 300.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model_name = model
         self.temperature = temperature
         self.num_ctx = num_ctx
+        self.num_predict = num_predict
+        self.num_gpu = num_gpu
         self.timeout_s = timeout_s
 
     def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> LLMResult:
@@ -61,7 +65,7 @@ class OllamaChatModel:
             # faible quand la réponse figure dans les sources fournies.
             "think": False,
             "keep_alive": "15m",
-            "options": {"temperature": self.temperature, "num_ctx": self.num_ctx},
+            "options": self._options(),
         }
         start = time.perf_counter()
         try:
@@ -73,6 +77,8 @@ class OllamaChatModel:
             raise LLMError(f"Le modèle n'a pas répondu en {self.timeout_s:.0f} s.") from exc
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             raise LLMError("Le modèle de langage local est indisponible ou a mal répondu.") from exc
+        if body.get("done_reason") == "length":
+            raise LLMError("Réponse du modèle tronquée (limite de longueur atteinte).")
         if not isinstance(data, dict):
             raise LLMError("Réponse du modèle non conforme au schéma.")
         return LLMResult(
@@ -82,3 +88,15 @@ class OllamaChatModel:
             completion_tokens=body.get("eval_count"),
             duration_s=time.perf_counter() - start,
         )
+
+    def _options(self) -> dict[str, Any]:
+        options: dict[str, Any] = {
+            "temperature": self.temperature,
+            "num_ctx": self.num_ctx,
+            # Borne la génération, principal coût sur CPU (~3 tokens/s mesurés).
+            "num_predict": self.num_predict,
+        }
+        if self.num_gpu is not None:
+            # 0 : CPU seul. Mesuré plus rapide que le déchargement partiel sur la MX330.
+            options["num_gpu"] = self.num_gpu
+        return options
