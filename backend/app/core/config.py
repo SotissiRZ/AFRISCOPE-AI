@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     postgres_user: str = "afriscope"
     postgres_password: SecretStr = SecretStr("")
     postgres_db: str = "afriscope"
-    postgres_host: str = "localhost"
+    postgres_host: str = "127.0.0.1"  # pas "localhost" : la résolution IPv6 (::1) coûte ~5 s sous Windows
     postgres_port: int = 5433
 
     @property
