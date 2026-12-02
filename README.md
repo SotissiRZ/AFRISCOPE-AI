@@ -12,7 +12,7 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 0 | Compatibilité matérielle | ✅ voir [docs/phase0-compatibilite.md](docs/phase0-compatibilite.md) |
 | 1 | Fondations : backend FastAPI, PostgreSQL + pgvector, migrations | ✅ |
 | 2 | Ingestion PDF : validation, extraction, nettoyage, découpage, indexation | ✅ |
-| 3 | RAG sourcé | ⏳ |
+| 3 | RAG sourcé : recherche hybride, réponses citées, abstention | ✅ voir [docs/phase3-rag.md](docs/phase3-rag.md) |
 | 4–8 | Agents, orchestration, métier, interface, stabilisation | ⏳ |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
@@ -44,6 +44,20 @@ py -3.13 -m venv .venv
 - API : http://127.0.0.1:8000 (`/health`, `/health/ready`)
 - Documentation OpenAPI : http://127.0.0.1:8000/docs
 
+## Modèles locaux
+
+Le modèle d'embedding (`intfloat/multilingual-e5-base`, ~1,1 Go) est téléchargé
+automatiquement dans `models/` au premier usage.
+
+Le LLM tourne avec [Ollama](https://ollama.com) :
+
+```powershell
+winget install Ollama.Ollama
+$env:OLLAMA_MODELS = "D:\afriscope-models\ollama"   # disque avec de la place
+ollama serve                                          # dans un terminal dédié
+ollama pull qwen3:4b                                  # ~2,5 Go
+```
+
 ## Données de démonstration
 
 Deux organisations fictives (Kora Négoce SARL, Baobab Agro-Industries SA), chacune avec
@@ -53,6 +67,13 @@ un département Finance, trois comptes et trois documents financiers indexés :
 cd backend
 .venv\Scripts\python -m scripts.seed_demo          # idempotent
 .venv\Scripts\python -m scripts.seed_demo --reset  # repart de zéro
+```
+
+Poser une question (comptes : `daf`, `collaborateur`, `admin`) :
+
+```powershell
+.venv\Scripts\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
+.venv\Scripts\python -m scripts.evaluate_rag   # métriques de recherche et calibrage
 ```
 
 ## Pipeline d'ingestion
