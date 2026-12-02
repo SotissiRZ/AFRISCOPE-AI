@@ -55,6 +55,15 @@ class Settings(BaseSettings):
     rag_top_k: int = Field(default=4, ge=1, le=10)  # chaque passage ajouté coûte ~10 s sur CPU
     rag_min_similarity: float = Field(default=0.80, ge=-1, le=1)  # seuil d'abstention calibré
 
+    # Agent de recherche (phase 4). Une décision du modèle coûte 20 à 40 s sur CPU.
+    agent_max_searches: int = Field(default=3, ge=1, le=6)  # recherche initiale comprise
+    agent_search_top_k: int = Field(default=3, ge=1, le=10)  # passages par recherche
+    # Passages transmis à la réponse finale : 5 × 450 tokens tiennent dans num_ctx=4096.
+    agent_max_passages: int = Field(default=5, ge=1, le=8)
+    agent_max_invalid_actions: int = Field(default=2, ge=1, le=5)
+    agent_time_budget_s: float = Field(default=240, gt=0)  # exploration, hors réponse finale
+    agent_decision_max_tokens: int = Field(default=150, ge=32, le=600)
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1_048_576
