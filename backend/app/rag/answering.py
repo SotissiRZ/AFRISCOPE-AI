@@ -131,6 +131,8 @@ class RagAnswer:
     model: str | None = None
     timings: dict[str, float] = field(default_factory=dict)
     reason: str | None = None
+    # Étapes détaillées, pour un agent ; vide pour la chaîne RAG simple.
+    trace: list[dict[str, Any]] = field(default_factory=list)
 
 
 # --- Construction du prompt -----------------------------------------------------------
@@ -244,7 +246,27 @@ def validate_answer(data: dict[str, Any], passages: list[RetrievedPassage]) -> R
 # --- Orchestration --------------------------------------------------------------------------
 
 
+def generate_answer(model: ChatModel, question: str, passages: list[RetrievedPassage]) -> RagAnswer:
+    """Génère puis vérifie une réponse sourcée. Modèle indisponible : statut FAILED."""
+    try:
+        result = model.generate_json(SYSTEM_PROMPT, build_user_prompt(question, passages), ANSWER_SCHEMA)
+    except LLMError as exc:
+        return RagAnswer(
+            status=AnswerStatus.FAILED,
+            answer=LLM_UNAVAILABLE_MESSAGE,
+            passages=passages,
+            reason=str(exc),
+        )
+    answer = validate_answer(result.data, passages)
+    answer.passages = passages
+    answer.model = result.model
+    answer.timings = {"generation_s": result.duration_s}
+    return answer
+
+
 class RagPipeline:
+    name = "rag_pipeline"
+
     def __init__(
         self,
         retriever: HybridRetriever,
@@ -273,20 +295,6 @@ class RagPipeline:
                 reason=f"insufficient_evidence (similarité max {best:.3f} < {self.min_similarity})",
             )
 
-        try:
-            result = self.model.generate_json(
-                SYSTEM_PROMPT, build_user_prompt(question, passages), ANSWER_SCHEMA
-            )
-        except LLMError as exc:
-            return RagAnswer(
-                status=AnswerStatus.FAILED,
-                answer=LLM_UNAVAILABLE_MESSAGE,
-                passages=passages,
-                timings={"retrieval_s": retrieval_s},
-                reason=str(exc),
-            )
-        answer = validate_answer(result.data, passages)
-        answer.passages = passages
-        answer.model = result.model
-        answer.timings = {"retrieval_s": retrieval_s, "generation_s": result.duration_s}
+        answer = generate_answer(self.model, question, passages)
+        answer.timings = {"retrieval_s": retrieval_s, **answer.timings}
         return answer
