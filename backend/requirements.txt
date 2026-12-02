@@ -10,6 +10,9 @@ psycopg[binary]==3.3.9
 alembic==1.20.1
 pgvector==0.5.1
 
+# Ingestion (PyMuPDF : licence AGPL-3.0, voir docs/decisions.md)
+pymupdf==2.2
+
 # Tests
 pytest==9.2.0
 httpx==0.29.0
