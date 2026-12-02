@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -27,8 +27,6 @@ class Settings(BaseSettings):
     postgres_db: str = "afriscope"
     postgres_host: str = "localhost"
     postgres_port: int = 5433
-
-    embedding_dim: int = Field(default=768, gt=0)
 
     @property
     def database_url(self) -> URL:
