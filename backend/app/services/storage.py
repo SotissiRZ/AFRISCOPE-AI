@@ -33,6 +33,12 @@ class LocalFileStorage:
     def delete(self, relative: str) -> None:
         self._resolve(relative).unlink(missing_ok=True)
 
+    def remove_organization_dir(self, organization_id: uuid.UUID) -> None:
+        """Supprime le répertoire d'une organisation s'il est vide."""
+        path = self._resolve(str(organization_id))
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+
     def exists(self, relative: str) -> bool:
         return self._resolve(relative).is_file()
 
