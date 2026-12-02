@@ -25,6 +25,7 @@ _HEADING_MAX_CHARS = 200
 _HEADING_MAX_LINES = 3
 _MAX_HEADING_LEVELS = 6
 _MIN_TABLE_DRAWINGS = 4  # un tableau à bordures compte au moins 4 traits
+_MARGIN_RATIO = 0.08  # bandes haute et basse de la page où vivent en-têtes et pieds
 
 
 class ElementKind(StrEnum):
@@ -40,6 +41,8 @@ class Element:
     page_number: int  # numérotation humaine, à partir de 1
     heading_level: int | None = None
     rows: tuple[tuple[str, ...], ...] | None = None  # tableaux : ligne d'en-tête incluse
+    # Texte en marge haute/basse, plus petit que le corps : en-tête ou pied de page.
+    margin: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +103,7 @@ class _RawBlock:
     size: float  # taille dominante (pondérée par le nombre de caractères)
     bold: bool
     n_lines: int
+    in_margin: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +122,7 @@ def _is_bold(span: dict) -> bool:
     return bool(span["flags"] & _BOLD_FLAG) or "bold" in span.get("font", "").lower()
 
 
-def _read_block(block: dict, page_number: int) -> _RawBlock | None:
+def _read_block(block: dict, page_number: int, page_height: float) -> _RawBlock | None:
     lines: list[str] = []
     sizes: Counter[float] = Counter()
     bold_chars = total_chars = 0
@@ -135,7 +139,8 @@ def _read_block(block: dict, page_number: int) -> _RawBlock | None:
                 bold_chars += n
     if not lines:
         return None
-    x0, y0, *_ = block["bbox"]
+    x0, y0, _, y1 = block["bbox"]
+    band = page_height * _MARGIN_RATIO
     return _RawBlock(
         page_number=page_number,
         y0=y0,
@@ -144,6 +149,7 @@ def _read_block(block: dict, page_number: int) -> _RawBlock | None:
         size=sizes.most_common(1)[0][0],
         bold=bold_chars >= 0.9 * total_chars,
         n_lines=len(lines),
+        in_margin=y1 <= band or y0 >= page_height - band,
     )
 
 
@@ -196,7 +202,7 @@ class PdfExtractor:
                 for block in content["blocks"]:
                     if block.get("type") != 0 or _inside_any(block, table_rects):
                         continue
-                    raw = _read_block(block, page.number + 1)
+                    raw = _read_block(block, page.number + 1, page.rect.height)
                     if raw is not None:
                         blocks.append(raw)
             page_count = doc.page_count
@@ -209,9 +215,11 @@ class PdfExtractor:
 
 
 def _body_size(blocks: list[_RawBlock]) -> float:
+    """Taille de police du corps du texte, hors marges (en-têtes et pieds de page)."""
     weights: Counter[float] = Counter()
     for block in blocks:
-        weights[block.size] += len(block.text)
+        if not block.in_margin:
+            weights[block.size] += len(block.text)
     return weights.most_common(1)[0][0] if weights else 0.0
 
 
@@ -248,7 +256,12 @@ def _assemble_pages(
                 heading_level=level_of[block.size],
             )
         else:
-            element = Element(ElementKind.PARAGRAPH, block.text, block.page_number)
+            element = Element(
+                ElementKind.PARAGRAPH,
+                block.text,
+                block.page_number,
+                margin=block.in_margin and block.size < body,
+            )
         positioned[block.page_number].append((block.y0, block.x0, element))
     for table in tables:
         element = Element(

@@ -78,6 +78,14 @@ def test_keeps_repeated_lines_on_short_documents() -> None:
     assert [e.text for e in clean_document(doc).elements] == ["Synthèse", "A", "Synthèse", "B"]
 
 
+def test_removes_margin_header_on_single_page_document() -> None:
+    pdf = PdfBuilder(header="Kora Negoce SARL - Document fictif").heading("Note").paragraph(
+        "Contenu de la note."
+    ).build()
+    texts = [e.text for e in clean_document(PdfExtractor().extract(pdf)).elements]
+    assert texts == ["Note", "Contenu de la note."]
+
+
 def test_end_to_end_on_generated_pdf() -> None:
     builder = PdfBuilder(header="Kora Negoce SARL - Document fictif")
     for n in range(1, 5):

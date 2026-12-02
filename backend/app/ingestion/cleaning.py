@@ -2,7 +2,8 @@
 
 - Normalisation Unicode NFKC : ligatures (ﬁ, ﬀ), espaces insécables.
 - Suppression des césures de fin de ligne et fusion des lignes d'un paragraphe.
-- Suppression des en-têtes et pieds de page répétés, et des numéros de page.
+- Suppression des en-têtes et pieds de page : repérés par leur position (marge,
+  petite police) ou par leur répétition d'une page à l'autre ; numéros de page.
 """
 
 import re
@@ -91,6 +92,8 @@ def clean_document(document: ExtractedDocument) -> ExtractedDocument:
     repeated = _repeated_signatures(normalized)
 
     def keep(element: Element) -> bool:
+        if element.margin:
+            return False  # en-tête ou pied de page repéré par sa position
         if not _is_boilerplate_candidate(element):
             return True
         signature = _signature(element.text)
