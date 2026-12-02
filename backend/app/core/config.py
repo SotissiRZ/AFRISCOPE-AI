@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -27,6 +27,19 @@ class Settings(BaseSettings):
     postgres_db: str = "afriscope"
     postgres_host: str = "127.0.0.1"  # pas "localhost" : la résolution IPv6 (::1) coûte ~5 s sous Windows
     postgres_port: int = 5433
+
+    # Ingestion. Fichiers stockés sous storage_dir/<organisation>/<document>.<ext>.
+    storage_dir: Path = REPO_ROOT / "data" / "raw"
+    max_upload_mb: int = Field(default=50, gt=0)
+    max_pdf_pages: int = Field(default=1000, gt=0)
+
+    # Découpage : hypothèses de départ du cahier des charges (5.2), à mesurer.
+    chunk_max_tokens: int = Field(default=500, ge=50)
+    chunk_overlap_tokens: int = Field(default=100, ge=0)
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1_048_576
 
     @property
     def database_url(self) -> URL:
