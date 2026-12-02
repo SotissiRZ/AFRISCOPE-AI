@@ -1,0 +1,12 @@
+[project]
+name = "afriscope-backend"
+version = "0.1.0"
+description = "Backend AfriScope Intelligence"
+requires-python = ">=3.13,<3.15"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "db: nécessite PostgreSQL (docker compose up -d db)",
+]
