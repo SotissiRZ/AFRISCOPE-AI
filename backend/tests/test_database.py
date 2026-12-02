@@ -15,52 +15,13 @@ from app.database.models import (
     EMBEDDING_DIM,
     Classification,
     Department,
-    Document,
     DocumentChunk,
-    Organization,
     Role,
     User,
 )
+from tests.factories import make_chunk, make_document, make_org
 
 pytestmark = pytest.mark.db
-
-
-# --- Fabriques ---------------------------------------------------------------
-
-
-def make_org(session: Session, name: str) -> Organization:
-    org = Organization(name=name, country="Burkina Faso", industry="Services")
-    session.add(org)
-    session.flush()
-    return org
-
-
-def make_document(session: Session, org: Organization, **kwargs) -> Document:
-    doc = Document(
-        organization_id=org.id,
-        filename="rapport.pdf",
-        file_type="pdf",
-        storage_path=f"{org.id}/rapport.pdf",
-        **kwargs,
-    )
-    session.add(doc)
-    session.flush()
-    return doc
-
-
-def make_chunk(session: Session, doc: Document, index: int, content: str, **kwargs) -> DocumentChunk:
-    chunk = DocumentChunk(
-        document_id=doc.id,
-        organization_id=doc.organization_id,
-        classification=doc.classification,
-        chunk_index=index,
-        page_number=1,
-        content=content,
-        **kwargs,
-    )
-    session.add(chunk)
-    session.flush()
-    return chunk
 
 
 def unit_vector(axis: int) -> list[float]:
