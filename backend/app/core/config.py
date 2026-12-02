@@ -42,6 +42,17 @@ class Settings(BaseSettings):
     chunk_max_tokens: int = Field(default=450, ge=50)
     chunk_overlap_tokens: int = Field(default=80, ge=0)
 
+    # LLM local (Ollama, écoute uniquement sur la machine).
+    ollama_url: str = "http://127.0.0.1:11434"
+    llm_model: str = "qwen3:4b"
+    llm_temperature: float = Field(default=0.1, ge=0, le=1)  # factuel, peu créatif
+    llm_num_ctx: int = Field(default=4096, ge=1024)  # 4 passages de 450 tokens + consignes
+    llm_timeout_s: float = Field(default=300, gt=0)  # inférence CPU : prévoir large
+
+    # Recherche et réponse.
+    rag_top_k: int = Field(default=4, ge=1, le=10)  # chaque passage ajouté coûte ~10 s sur CPU
+    rag_min_similarity: float = Field(default=0.80, ge=-1, le=1)  # seuil d'abstention calibré
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1_048_576
