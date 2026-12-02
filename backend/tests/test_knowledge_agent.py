@@ -284,6 +284,12 @@ def test_decision_schema_offers_only_declared_actions() -> None:
     branches = decision_schema(tools)["anyOf"]
     assert [b["properties"]["action"]["const"] for b in branches] == [SEARCH, FINISH]
     assert branches[0]["properties"]["arguments"]["additionalProperties"] is False
+    # Longueurs bornées par la grammaire : une décision reste rapide sur CPU.
+    assert branches[0]["properties"]["arguments"]["properties"]["requete"]["maxLength"] == 200
+    assert all(b["properties"]["motif"]["maxLength"] == 120 for b in branches)
+    assert list(branches[0]["properties"]) == ["action", "arguments", "motif"]
+    # Le schéma de l'outil lui-même n'est pas modifié (la recherche initiale accepte 2000).
+    assert SearchDocumentsTool.arguments.model_json_schema()["properties"]["requete"]["maxLength"] == 2000
 
 
 def test_trace_contains_no_document_text() -> None:
