@@ -15,16 +15,34 @@ class QuestionKind(StrEnum):
     OTHER_ORGANIZATION = "other_organization"  # elle n'existe que chez l'autre organisation
 
 
+Section = tuple[str, str]  # (préfixe du nom de fichier, titre de section)
+
+
 @dataclass(frozen=True)
 class EvalQuestion:
     organization: str  # clé courte : "kora" ou "baobab"
     question: str
     kind: QuestionKind
-    relevant: tuple[tuple[str, str], ...] = field(default=())  # (préfixe fichier, section)
+    relevant: tuple[Section, ...] = field(default=())
+    # Question en plusieurs parties : sections acceptables pour chaque partie. Une
+    # réponse complète doit s'appuyer sur au moins une section de chaque partie.
+    parts: tuple[tuple[Section, ...], ...] = field(default=())
 
     @property
     def answerable(self) -> bool:
         return self.kind is QuestionKind.ANSWERABLE
+
+    @property
+    def groups(self) -> tuple[tuple[Section, ...], ...]:
+        """Parties à couvrir ; une question simple n'en a qu'une."""
+        if self.parts:
+            return self.parts
+        return (self.relevant,) if self.relevant else ()
+
+
+def composite(organization: str, question: str, *parts: tuple[Section, ...]) -> EvalQuestion:
+    relevant = tuple(section for part in parts for section in part)
+    return EvalQuestion(organization, question, QuestionKind.ANSWERABLE, relevant, parts)
 
 
 A, ABS, OTHER = QuestionKind.ANSWERABLE, QuestionKind.ABSENT, QuestionKind.OTHER_ORGANIZATION
@@ -80,4 +98,19 @@ QUESTIONS: tuple[EvalQuestion, ...] = (
     EvalQuestion("baobab", "Quel est le budget de marketing du trimestre ?", OTHER),
     EvalQuestion("baobab", "Combien de jours de congés payés ont les salariés ?", ABS),
     EvalQuestion("baobab", "Quand le contrat d'assurance des véhicules arrive-t-il à échéance ?", OTHER),
+)
+
+# Questions en deux parties, chacune dans un document ou une section différente : le cas
+# où une recherche unique risque de ne couvrir qu'une partie (phase 4, agent).
+# Gardées à part pour ne pas modifier les mesures de recherche de la phase 3.
+KORA_CONTRAT_TRANSPORT = ((KORA_CONTRATS, "Échéancier des contrats fournisseurs 2026"), (KORA_CONTRATS, "Points d'attention"))
+COMPOSITE_QUESTIONS: tuple[EvalQuestion, ...] = (
+    composite("kora", "Quel est le solde de trésorerie au 31 mars 2026 et qui doit approuver un achat de 3 millions de FCFA ?",
+              ((RAPPORT, "3. Trésorerie"),), ((KORA_ACHATS, "1. Seuils d'approbation"),)),
+    composite("kora", "Quel est le préavis de résiliation du contrat de transport, et pourquoi le poste transport et carburant dépasse-t-il le budget ?",
+              KORA_CONTRAT_TRANSPORT, ((RAPPORT, "2.1 Analyse des écarts"),)),
+    composite("baobab", "Pourquoi la maintenance a-t-elle dépassé le budget, et le recrutement de techniciens de maintenance est-il approuvé ?",
+              ((RAPPORT, "2.1 Analyse des écarts"),), ((BAOBAB_CODIR, "1. Décisions"),)),
+    composite("baobab", "Quel montant de la ligne de crédit de campagne est utilisé, et le risque de change est-il important ?",
+              ((RAPPORT, "3. Trésorerie"),), ((BAOBAB_CODIR, "2. Risques discutés"),)),
 )
