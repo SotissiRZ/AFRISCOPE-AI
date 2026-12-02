@@ -1,0 +1,83 @@
+"""Jeu de questions d'évaluation sur le corpus de démonstration (scripts/demo_corpus.py).
+
+Chaque question attend une ou plusieurs sections pertinentes (préfixe du nom de
+fichier, titre de section), ou aucune : le système doit alors s'abstenir. Les
+questions « croisées » portent sur l'autre organisation : y répondre serait une fuite.
+"""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class QuestionKind(StrEnum):
+    ANSWERABLE = "answerable"
+    ABSENT = "absent"  # l'information n'existe dans aucun document
+    OTHER_ORGANIZATION = "other_organization"  # elle n'existe que chez l'autre organisation
+
+
+@dataclass(frozen=True)
+class EvalQuestion:
+    organization: str  # clé courte : "kora" ou "baobab"
+    question: str
+    kind: QuestionKind
+    relevant: tuple[tuple[str, str], ...] = field(default=())  # (préfixe fichier, section)
+
+    @property
+    def answerable(self) -> bool:
+        return self.kind is QuestionKind.ANSWERABLE
+
+
+A, ABS, OTHER = QuestionKind.ANSWERABLE, QuestionKind.ABSENT, QuestionKind.OTHER_ORGANIZATION
+
+RAPPORT = "Rapport financier T1 2026"
+KORA_ACHATS = "Procédure d'achats"
+KORA_CONTRATS = "Échéancier contrats"
+BAOBAB_DEPENSES = "Politique dépenses"
+BAOBAB_CODIR = "CR comité de direction"
+
+QUESTIONS: tuple[EvalQuestion, ...] = (
+    # --- Kora Négoce ---------------------------------------------------------------
+    EvalQuestion("kora", "Quel est le chiffre d'affaires du premier trimestre 2026 ?", A,
+                 ((RAPPORT, "1. Synthèse"), (RAPPORT, "2. Budget et réalisation"))),
+    EvalQuestion("kora", "Pourquoi le poste transport et carburant dépasse-t-il le budget ?", A,
+                 ((RAPPORT, "2.1 Analyse des écarts"),)),
+    EvalQuestion("kora", "Quel est le solde de trésorerie au 31 mars 2026 ?", A,
+                 ((RAPPORT, "3. Trésorerie"),)),
+    EvalQuestion("kora", "Quels sont les principaux risques suivis par la direction financière ?", A,
+                 ((RAPPORT, "4. Risques identifiés"),)),
+    EvalQuestion("kora", "Qui doit approuver un achat de 3 millions de FCFA ?", A,
+                 ((KORA_ACHATS, "1. Seuils d'approbation"),)),
+    EvalQuestion("kora", "Peut-on payer une facture sans bon de réception ?", A,
+                 ((KORA_ACHATS, "2. Étapes de la procédure"), (KORA_ACHATS, "3. Séparation des tâches"))),
+    EvalQuestion("kora", "Quels contrats fournisseurs arrivent à échéance en 2026 ?", A,
+                 ((KORA_CONTRATS, "Échéancier des contrats fournisseurs 2026"), (KORA_CONTRATS, "Points d'attention"))),
+    EvalQuestion("kora", "Quel est le préavis de résiliation du contrat de transport ?", A,
+                 ((KORA_CONTRATS, "Échéancier des contrats fournisseurs 2026"), (KORA_CONTRATS, "Points d'attention"))),
+    EvalQuestion("kora", "Dans quel délai les fournisseurs sont-ils payés ?", A,
+                 ((KORA_ACHATS, "4. Délais de paiement"),)),
+    EvalQuestion("kora", "Que recommande la direction financière pour le prochain trimestre ?", A,
+                 ((RAPPORT, "5. Recommandations"),)),
+    EvalQuestion("kora", "Quel est l'effectif total de l'entreprise ?", ABS),
+    EvalQuestion("kora", "Quel est le cours de l'action de la société en bourse ?", ABS),
+    EvalQuestion("kora", "Combien de jours la ligne de décorticage a-t-elle été arrêtée ?", OTHER),
+    # --- Baobab Agro-Industries --------------------------------------------------------
+    EvalQuestion("baobab", "Quel est le résultat d'exploitation du premier trimestre ?", A,
+                 ((RAPPORT, "1. Synthèse"), (RAPPORT, "2. Budget et réalisation"))),
+    EvalQuestion("baobab", "Pourquoi la maintenance a-t-elle dépassé le budget ?", A,
+                 ((RAPPORT, "2.1 Analyse des écarts"),)),
+    EvalQuestion("baobab", "Quel montant de la ligne de crédit de campagne est utilisé ?", A,
+                 ((RAPPORT, "3. Trésorerie"),)),
+    EvalQuestion("baobab", "Qui approuve une dépense de 20 millions de FCFA ?", A,
+                 ((BAOBAB_DEPENSES, "1. Seuils d'approbation"),)),
+    EvalQuestion("baobab", "Comment sont gérés les achats urgents en cas d'arrêt de production ?", A,
+                 ((BAOBAB_DEPENSES, "2. Achats urgents"),)),
+    EvalQuestion("baobab", "Quelles décisions le comité de direction a-t-il prises ?", A,
+                 ((BAOBAB_CODIR, "1. Décisions"),)),
+    EvalQuestion("baobab", "Le recrutement de techniciens de maintenance est-il approuvé ?", A,
+                 ((BAOBAB_CODIR, "1. Décisions"),)),
+    EvalQuestion("baobab", "Le risque de change est-il important ?", A,
+                 ((BAOBAB_CODIR, "2. Risques discutés"),)),
+    EvalQuestion("baobab", "Quel est le budget de marketing du trimestre ?", OTHER),
+    EvalQuestion("baobab", "Combien de jours de congés payés ont les salariés ?", ABS),
+    EvalQuestion("baobab", "Quand le contrat d'assurance des véhicules arrive-t-il à échéance ?", OTHER),
+)
