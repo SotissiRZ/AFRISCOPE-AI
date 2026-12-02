@@ -19,6 +19,7 @@ class StopReason(StrEnum):
     READY = "ready"  # l'agent juge les passages suffisants pour répondre
     GAVE_UP = "gave_up"  # l'agent conclut que l'information est absente
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"  # recherche initiale sous le seuil
+    NO_PROGRESS = "no_progress"  # une recherche de l'agent n'a rien apporté de pertinent
     MAX_SEARCHES = "max_searches"
     PASSAGE_BUDGET = "passage_budget"
     INVALID_ACTIONS = "invalid_actions"

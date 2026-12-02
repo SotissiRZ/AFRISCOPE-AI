@@ -161,13 +161,23 @@ def test_giving_up_abstains_without_generating_an_answer() -> None:
 
 
 def test_search_count_is_capped() -> None:
-    retriever = KeywordRetriever({}, default=[CA])
+    # Chaque recherche apporte un passage pertinent nouveau : seul le plafond arrête l'agent.
+    retriever = KeywordRetriever({"une": [TRESO], "deux": [ACHATS]}, default=[CA])
     model = ScriptedModel([search("requête une"), search("requête deux"), search("requête trois")])
     answer = agent(retriever, model, max_searches=3).answer(ACTOR, "Question ouverte ?")
     assert len(retriever.queries) == 3
     assert model.decision_calls == 2
     assert stop(answer)["reason"] == StopReason.MAX_SEARCHES
     assert answer.status is AnswerStatus.ANSWERED  # on répond avec ce qui a été trouvé
+
+
+def test_search_without_new_relevant_passage_stops_the_exploration() -> None:
+    retriever = KeywordRetriever({"hors sujet": [FAR]}, default=[CA])
+    model = ScriptedModel([search("hors sujet"), search("autre essai")])
+    answer = agent(retriever, model).answer(ACTOR, "Quel est le CA ?")
+    assert model.decision_calls == 1  # pas de seconde décision
+    assert stop(answer)["reason"] == StopReason.NO_PROGRESS
+    assert answer.status is AnswerStatus.ANSWERED  # CA reste pertinent : on répond
 
 
 def test_passage_budget_stops_the_exploration() -> None:
