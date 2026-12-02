@@ -66,7 +66,7 @@ class FakeModel:
     def __init__(self, data: dict | None = None, error: Exception | None = None) -> None:
         self.data, self.error, self.calls = data, error, 0
 
-    def generate_json(self, system, user, schema) -> LLMResult:
+    def generate_json(self, system, user, schema, *, max_tokens=None) -> LLMResult:
         self.calls += 1
         if self.error:
             raise self.error

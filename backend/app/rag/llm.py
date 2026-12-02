@@ -29,7 +29,9 @@ class LLMResult:
 class ChatModel(Protocol):
     model_name: str
 
-    def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> LLMResult: ...
+    def generate_json(
+        self, system: str, user: str, schema: dict[str, Any], *, max_tokens: int | None = None
+    ) -> LLMResult: ...
 
 
 class OllamaChatModel:
@@ -52,7 +54,10 @@ class OllamaChatModel:
         self.num_gpu = num_gpu
         self.timeout_s = timeout_s
 
-    def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> LLMResult:
+    def generate_json(
+        self, system: str, user: str, schema: dict[str, Any], *, max_tokens: int | None = None
+    ) -> LLMResult:
+        """`max_tokens` remplace ponctuellement `num_predict` (décisions courtes d'un agent)."""
         payload = {
             "model": self.model_name,
             "messages": [
@@ -65,7 +70,7 @@ class OllamaChatModel:
             # faible quand la réponse figure dans les sources fournies.
             "think": False,
             "keep_alive": "15m",
-            "options": self._options(),
+            "options": self._options(max_tokens),
         }
         start = time.perf_counter()
         try:
@@ -89,12 +94,12 @@ class OllamaChatModel:
             duration_s=time.perf_counter() - start,
         )
 
-    def _options(self) -> dict[str, Any]:
+    def _options(self, max_tokens: int | None = None) -> dict[str, Any]:
         options: dict[str, Any] = {
             "temperature": self.temperature,
             "num_ctx": self.num_ctx,
             # Borne la génération, principal coût sur CPU (~3 tokens/s mesurés).
-            "num_predict": self.num_predict,
+            "num_predict": max_tokens or self.num_predict,
         }
         if self.num_gpu is not None:
             # 0 : CPU seul. Mesuré plus rapide que le déchargement partiel sur la MX330.
