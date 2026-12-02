@@ -84,6 +84,7 @@ def make_chunk(
     chunk = DocumentChunk(
         document_id=doc.id,
         organization_id=doc.organization_id,
+        department_id=doc.department_id,  # recopié comme le fait l'indexeur
         classification=doc.classification or Classification.INTERNAL,
         chunk_index=index,
         page_number=1,
