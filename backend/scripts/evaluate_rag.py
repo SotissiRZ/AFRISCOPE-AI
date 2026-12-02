@@ -55,6 +55,7 @@ def evaluate_retrieval(session: Session, retriever: HybridRetriever) -> dict:
     actors = {key: _actor(session, key, "daf") for key in ("kora", "baobab")}
     table: dict[SearchMode, dict[str, list[float]]] = {m: {} for m in SearchMode}
     best_similarity: dict[bool, list[float]] = {True: [], False: []}
+    per_question: list[tuple[float, EvalQuestion]] = []
     leaks = 0
     latencies: list[float] = []
     for q in QUESTIONS:
@@ -71,9 +72,9 @@ def evaluate_retrieval(session: Session, retriever: HybridRetriever) -> dict:
                 for p in results
             )
             if mode is SearchMode.HYBRID:
-                best_similarity[q.answerable].append(
-                    max((p.similarity or 0.0 for p in results[: get_settings().rag_top_k]), default=0.0)
-                )
+                best = max((p.similarity or 0.0 for p in results[: get_settings().rag_top_k]), default=0.0)
+                best_similarity[q.answerable].append(best)
+                per_question.append((best, q))
             if not q.answerable:
                 continue
             ranked = [p.chunk_id for p in results]
@@ -85,6 +86,7 @@ def evaluate_retrieval(session: Session, retriever: HybridRetriever) -> dict:
     return {
         "table": {m: {name: statistics.mean(v) for name, v in s.items()} for m, s in table.items()},
         "similarity": best_similarity,
+        "per_question": per_question,
         "leaks": leaks,
         "latency_s": statistics.mean(latencies),
     }
@@ -150,6 +152,12 @@ def main() -> None:
             f"réponses conservées {choice.answerable_kept:.0%}, absences arrêtées "
             f"{choice.unanswerable_rejected:.0%}) | seuil configuré : {get_settings().rag_min_similarity}"
         )
+
+        # Questions de la zone de recouvrement : ce sont elles qui fixent le compromis.
+        low, high = min(sims[True]), max(sims[False])
+        for best, q in sorted(report["per_question"], key=lambda item: item[0]):
+            if low <= best <= high:
+                print(f"  {best:.3f}  {q.kind.value:<18} {q.organization:<6} {q.question}")
 
         if args.generate:
             settings = get_settings()
