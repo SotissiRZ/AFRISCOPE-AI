@@ -1,0 +1,92 @@
+"""Pose une question au RAG au nom d'un compte de démonstration.
+
+Usage (depuis backend/) :
+    .venv\\Scripts\\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
+    .venv\\Scripts\\python -m scripts.ask --org baobab --compte collaborateur "Quel est le seuil d'appel d'offres ?"
+
+Les droits du compte s'appliquent : « collaborateur » ne voit pas les documents
+confidentiels. Chaque question est journalisée comme depuis l'interface.
+"""
+
+import argparse
+import sys
+
+from sqlalchemy import select
+
+from app.core.permissions import Actor
+from app.database.connection import get_session_factory
+from app.database.models import Role, User
+from app.rag.answering import AnswerStatus, RagAnswer
+from app.rag.factory import build_rag_pipeline
+from app.services.chat_service import ChatService
+from scripts.demo_corpus import ORGANIZATIONS
+from scripts.seed_demo import ACCOUNTS
+
+
+def _actor(session, org_key: str, login: str) -> Actor:
+    matches = [o for o in ORGANIZATIONS if org_key.lower() in o.name.lower()]
+    if len(matches) != 1:
+        sys.exit(f"Organisation inconnue ou ambiguë : {org_key!r}")
+    email = f"{login}@{matches[0].email_domain}"
+    row = session.execute(select(User, Role).join(Role, Role.id == User.role_id).where(User.email == email)).first()
+    if row is None:
+        sys.exit(f"Compte {email} introuvable : lancez d'abord python -m scripts.seed_demo")
+    user, role = row
+    return Actor(
+        user_id=user.id,
+        organization_id=user.organization_id,
+        permissions=frozenset(role.permissions),
+        department_id=user.department_id,
+    )
+
+
+def _print(answer: RagAnswer) -> None:
+    print(f"\n[{answer.status.value}] {answer.answer}\n")
+    if answer.facts:
+        print("Faits :")
+        for fact in answer.facts:
+            marks = ", ".join(f"S{n}" for n in fact.sources) or "sans source"
+            flag = "" if fact.verified else f"  ⚠ {'; '.join(fact.issues)}"
+            print(f"  - {fact.text} [{marks}]{flag}")
+    if answer.deductions:
+        print("Déductions :")
+        for deduction in answer.deductions:
+            print(f"  - {deduction.text} [{', '.join(f'S{n}' for n in deduction.sources)}]")
+    for label, items in (("Contradictions", answer.contradictions), ("Informations manquantes", answer.missing_information), ("Avertissements", answer.warnings)):
+        if items:
+            print(f"{label} :")
+            for item in items:
+                print(f"  - {item}")
+    if answer.citations:
+        print("Sources :")
+        for c in answer.citations:
+            pages = f"p. {c.page_start}" if c.page_start == c.page_end else f"p. {c.page_start}-{c.page_end}"
+            print(f"  S{c.number}. {c.filename}, {pages}, « {c.section_title} »")
+    elif answer.status is not AnswerStatus.ANSWERED and answer.passages:
+        print("Passages les plus proches :")
+        for p in answer.passages:
+            print(f"  - {p.filename}, p. {p.page_start}, « {p.section_title} » (similarité {p.similarity:.3f})")
+    if answer.reason:
+        print(f"Motif : {answer.reason}")
+    timings = ", ".join(f"{k} {v:.1f} s" for k, v in answer.timings.items())
+    print(f"Durées : {timings}" + (f" | modèle : {answer.model}" if answer.model else ""))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Question au RAG au nom d'un compte de démo")
+    parser.add_argument("question")
+    parser.add_argument("--org", required=True, help="kora ou baobab")
+    parser.add_argument("--compte", default="daf", choices=[login for login, _, _ in ACCOUNTS])
+    args = parser.parse_args()
+
+    session = get_session_factory()()
+    try:
+        actor = _actor(session, args.org, args.compte)
+        answer, _ = ChatService(session, build_rag_pipeline(session)).ask(actor, args.question)
+        _print(answer)
+    finally:
+        session.close()
+
+
+if __name__ == "__main__":
+    main()
