@@ -5,6 +5,7 @@ des identifiants, des compteurs et des statuts.
 """
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -30,6 +31,9 @@ def record(
         resource_type=resource_type,
         resource_id=str(resource_id) if resource_id is not None else None,
         details=details or {},
+        # Heure de l'événement, et non now() SQL qui renvoie le début de la transaction
+        # (plusieurs événements d'une même transaction seraient indiscernables).
+        timestamp=datetime.now(UTC),
     )
     session.add(entry)
     return entry
