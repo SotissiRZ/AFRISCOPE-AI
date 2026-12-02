@@ -3,6 +3,7 @@
 Usage (depuis backend/) :
     .venv\\Scripts\\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
     .venv\\Scripts\\python -m scripts.ask --org baobab --compte collaborateur "Quel est le seuil d'appel d'offres ?"
+    .venv\\Scripts\\python -m scripts.ask --org kora --agent "Quel est le solde de trésorerie et qui approuve un achat de 3 millions ?"
 
 Les droits du compte s'appliquent : « collaborateur » ne voit pas les documents
 confidentiels. Chaque question est journalisée comme depuis l'interface.
@@ -17,7 +18,7 @@ from app.core.permissions import Actor
 from app.database.connection import get_session_factory
 from app.database.models import Role, User
 from app.rag.answering import AnswerStatus, RagAnswer
-from app.rag.factory import build_rag_pipeline
+from app.rag.factory import build_knowledge_agent, build_rag_pipeline
 from app.services.chat_service import ChatService
 from scripts.demo_corpus import ORGANIZATIONS
 from scripts.seed_demo import ACCOUNTS
@@ -40,7 +41,27 @@ def _actor(session, org_key: str, login: str) -> Actor:
     )
 
 
+def _print_agent_steps(answer: RagAnswer) -> None:
+    print("\nÉtapes de l'agent :")
+    for step in answer.trace:
+        kind = step["step"]
+        if kind == "search":
+            found = ", ".join(
+                f"S{p['number']}" + ("" if p["new"] else " (déjà vu)") for p in step.get("passages", [])
+            )
+            print(f"  [recherche {step['origin']}] « {step['query']} » -> {found or step.get('error') or 'aucun passage'}")
+        elif kind == "decision":
+            detail = step.get("arguments") or step.get("error")
+            print(f"  [décision] {step.get('action')} {detail} : {step.get('motif', '')} ({step.get('duration_s', 0):.0f} s)")
+        elif kind == "rejected":
+            print(f"  [refusée] {step['reason']}")
+        elif kind == "stop":
+            print(f"  [arrêt] {step['reason']}" + (f" ({step['detail']})" if step.get("detail") else ""))
+
+
 def _print(answer: RagAnswer) -> None:
+    if answer.trace:
+        _print_agent_steps(answer)
     print(f"\n[{answer.status.value}] {answer.answer}\n")
     if answer.facts:
         print("Faits :")
@@ -73,16 +94,18 @@ def _print(answer: RagAnswer) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Question au RAG au nom d'un compte de démo")
+    parser = argparse.ArgumentParser(description="Question au RAG (ou à l'agent) au nom d'un compte de démo")
     parser.add_argument("question")
     parser.add_argument("--org", required=True, help="kora ou baobab")
     parser.add_argument("--compte", default="daf", choices=[login for login, _, _ in ACCOUNTS])
+    parser.add_argument("--agent", action="store_true", help="agent de recherche au lieu de la chaîne RAG simple")
     args = parser.parse_args()
 
     session = get_session_factory()()
     try:
         actor = _actor(session, args.org, args.compte)
-        answer, _ = ChatService(session, build_rag_pipeline(session)).ask(actor, args.question)
+        build = build_knowledge_agent if args.agent else build_rag_pipeline
+        answer, _ = ChatService(session, build(session)).ask(actor, args.question)
         _print(answer)
     finally:
         session.close()
