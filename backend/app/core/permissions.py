@@ -4,6 +4,8 @@ Les permissions sont vérifiées côté serveur avant toute recherche, récupér
 données ou exécution d'outil ; elles ne reposent jamais sur le prompt du modèle.
 """
 
+import uuid
+from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -73,3 +75,25 @@ DEFAULT_ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
 def has_permission(granted: set[str] | frozenset[str] | list[str], required: Permission) -> bool:
     """Vrai si `required` figure dans les permissions accordées. Refus par défaut."""
     return required.value in set(granted)
+
+
+class PermissionDenied(Exception):
+    """Action refusée. Le message ne révèle pas si la ressource existe ailleurs."""
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    """Identité vérifiée côté serveur pour une requête (jamais déduite du prompt).
+
+    Construit par la couche d'authentification à partir de l'utilisateur connecté ;
+    toutes les opérations sont restreintes à `organization_id`.
+    """
+
+    user_id: uuid.UUID
+    organization_id: uuid.UUID
+    permissions: frozenset[str]
+    department_id: uuid.UUID | None = None
+
+    def require(self, permission: Permission) -> None:
+        if not has_permission(self.permissions, permission):
+            raise PermissionDenied(f"Permission requise : {permission.value}.")

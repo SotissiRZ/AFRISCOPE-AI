@@ -36,3 +36,20 @@ def test_only_executive_has_cross_department_analytics() -> None:
 def test_has_permission_denies_by_default() -> None:
     assert not has_permission([], Permission.DOCUMENTS_READ)
     assert has_permission(["documents:read"], Permission.DOCUMENTS_READ)
+
+
+def test_actor_require_raises_without_permission() -> None:
+    import uuid
+
+    import pytest
+
+    from app.core.permissions import Actor, PermissionDenied
+
+    actor = Actor(
+        user_id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        permissions=DEFAULT_ROLE_PERMISSIONS[RoleName.EMPLOYEE],
+    )
+    actor.require(Permission.DOCUMENTS_READ)
+    with pytest.raises(PermissionDenied, match="documents:upload"):
+        actor.require(Permission.DOCUMENTS_UPLOAD)
