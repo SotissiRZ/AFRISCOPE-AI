@@ -10,7 +10,7 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | Phase | Contenu | État |
 |---|---|---|
 | 0 | Compatibilité matérielle | ✅ voir [docs/phase0-compatibilite.md](docs/phase0-compatibilite.md) |
-| 1 | Fondations : backend FastAPI, PostgreSQL + pgvector, migrations | 🚧 en cours |
+| 1 | Fondations : backend FastAPI, PostgreSQL + pgvector, migrations | ✅ |
 | 2 | Ingestion PDF | ⏳ |
 | 3 | RAG sourcé | ⏳ |
 | 4–8 | Agents, orchestration, métier, interface, stabilisation | ⏳ |
@@ -40,8 +40,8 @@ py -3.13 -m venv .venv
 .venv\Scripts\uvicorn app.main:app --reload
 ```
 
-- API : http://localhost:8000
-- Documentation OpenAPI : http://localhost:8000/docs
+- API : http://127.0.0.1:8000 (`/health`, `/health/ready`)
+- Documentation OpenAPI : http://127.0.0.1:8000/docs
 
 ## Tests
 
