@@ -1,0 +1,75 @@
+"""Référentiel des permissions et rôles par défaut (cahier des charges, section 3).
+
+Les permissions sont vérifiées côté serveur avant toute recherche, récupération de
+données ou exécution d'outil ; elles ne reposent jamais sur le prompt du modèle.
+"""
+
+from enum import StrEnum
+
+
+class Permission(StrEnum):
+    PLATFORM_ADMIN = "platform:admin"
+    ORGANIZATION_MANAGE = "organization:manage"
+    USERS_MANAGE = "users:manage"
+    DOCUMENTS_READ = "documents:read"
+    DOCUMENTS_UPLOAD = "documents:upload"
+    DOCUMENTS_DELETE = "documents:delete"
+    CHAT_USE = "chat:use"
+    ANALYTICS_ORGANIZATION = "analytics:organization"  # analyses transversales
+    ANALYTICS_DEPARTMENT = "analytics:department"  # analyses de son périmètre
+    REPORTS_CREATE = "reports:create"
+    REPORTS_VALIDATE = "reports:validate"  # validation humaine
+    AUDIT_READ = "audit:read"
+
+
+class RoleName(StrEnum):
+    PLATFORM_ADMIN = "platform_admin"
+    ORGANIZATION_ADMIN = "organization_admin"
+    EXECUTIVE = "executive"
+    DEPARTMENT_MANAGER = "department_manager"
+    EMPLOYEE = "employee"
+
+
+P = Permission
+
+# Moindre privilège : l'administrateur plateforme supervise mais ne lit pas les
+# documents des organisations.
+DEFAULT_ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
+    RoleName.PLATFORM_ADMIN: frozenset({P.PLATFORM_ADMIN, P.AUDIT_READ}),
+    RoleName.ORGANIZATION_ADMIN: frozenset(
+        {
+            P.ORGANIZATION_MANAGE,
+            P.USERS_MANAGE,
+            P.DOCUMENTS_READ,
+            P.DOCUMENTS_UPLOAD,
+            P.DOCUMENTS_DELETE,
+            P.CHAT_USE,
+            P.AUDIT_READ,
+        }
+    ),
+    RoleName.EXECUTIVE: frozenset(
+        {
+            P.DOCUMENTS_READ,
+            P.CHAT_USE,
+            P.ANALYTICS_ORGANIZATION,
+            P.REPORTS_CREATE,
+            P.REPORTS_VALIDATE,
+        }
+    ),
+    RoleName.DEPARTMENT_MANAGER: frozenset(
+        {
+            P.DOCUMENTS_READ,
+            P.DOCUMENTS_UPLOAD,
+            P.CHAT_USE,
+            P.ANALYTICS_DEPARTMENT,
+            P.REPORTS_CREATE,
+            P.REPORTS_VALIDATE,
+        }
+    ),
+    RoleName.EMPLOYEE: frozenset({P.DOCUMENTS_READ, P.CHAT_USE}),
+}
+
+
+def has_permission(granted: set[str] | frozenset[str] | list[str], required: Permission) -> bool:
+    """Vrai si `required` figure dans les permissions accordées. Refus par défaut."""
+    return required.value in set(granted)
