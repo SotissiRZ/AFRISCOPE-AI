@@ -1,12 +1,16 @@
-"""Assemblage de la chaîne RAG à partir de la configuration."""
+"""Assemblage de la chaîne RAG et de l'agent de recherche à partir de la configuration."""
 
 from sqlalchemy.orm import Session
 
+from app.agents.knowledge_agent import KnowledgeAgent
+from app.agents.state import AgentLimits
 from app.core.config import Settings, get_settings
 from app.rag.answering import RagPipeline
 from app.rag.embeddings import Embedder, get_embedder
 from app.rag.llm import ChatModel, OllamaChatModel
 from app.rag.retrieval import HybridRetriever
+from app.tools.registry import ToolRegistry
+from app.tools.search_tools import SearchDocumentsTool
 
 
 def build_chat_model(settings: Settings | None = None) -> ChatModel:
@@ -34,5 +38,28 @@ def build_rag_pipeline(
         HybridRetriever(session, embedder or get_embedder()),
         model or build_chat_model(settings),
         top_k=settings.rag_top_k,
+        min_similarity=settings.rag_min_similarity,
+    )
+
+
+def build_knowledge_agent(
+    session: Session,
+    *,
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    model: ChatModel | None = None,
+) -> KnowledgeAgent:
+    settings = settings or get_settings()
+    retriever = HybridRetriever(session, embedder or get_embedder())
+    return KnowledgeAgent(
+        ToolRegistry([SearchDocumentsTool(retriever, top_k=settings.agent_search_top_k)]),
+        model or build_chat_model(settings),
+        limits=AgentLimits(
+            max_searches=settings.agent_max_searches,
+            max_passages=settings.agent_max_passages,
+            max_invalid_actions=settings.agent_max_invalid_actions,
+            time_budget_s=settings.agent_time_budget_s,
+            decision_max_tokens=settings.agent_decision_max_tokens,
+        ),
         min_similarity=settings.rag_min_similarity,
     )

@@ -67,6 +67,27 @@ def test_model_failure_is_logged_as_failed_execution(db_session: Session) -> Non
     assert execution.status is ExecutionStatus.FAILED
 
 
+def test_agent_execution_is_logged_with_its_own_trace(db_session: Session) -> None:
+    from tests.test_knowledge_agent import CA, KeywordRetriever, ScriptedModel, agent, finish
+
+    actor = make_actor(db_session, make_org(db_session), RoleName.EMPLOYEE)
+    chat = ChatService(db_session, agent(KeywordRetriever({}, default=[CA]), ScriptedModel([finish("repondre")])))
+
+    answer, conversation_id = chat.ask(actor, "Quel est le chiffre d'affaires ?")
+
+    execution = db_session.scalars(
+        select(AgentExecution).where(AgentExecution.conversation_id == conversation_id)
+    ).one()
+    assert execution.agent_name == "knowledge_agent"
+    assert [s["step"] for s in execution.execution_trace] == [
+        "search", "decision", "stop", "generation", "verification"
+    ]
+    audit_details = db_session.scalars(
+        select(AuditLog.details).where(AuditLog.resource_id == str(conversation_id))
+    ).one()
+    assert audit_details["agent"] == "knowledge_agent"
+
+
 @pytest.mark.parametrize("question", ["", "   ", "x" * 2001])
 def test_rejects_invalid_questions(db_session: Session, question: str) -> None:
     actor = make_actor(db_session, make_org(db_session), RoleName.EMPLOYEE)

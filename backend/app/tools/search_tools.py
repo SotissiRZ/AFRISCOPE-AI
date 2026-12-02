@@ -14,9 +14,11 @@ class Retriever(Protocol):
 
 
 class SearchDocumentsArguments(ToolArguments):
+    # 2000 : la recherche initiale reprend la question entière (même limite que le chat).
+    # Une requête produite par le modèle est déjà bornée par sa longueur de sortie.
     requete: str = Field(
         min_length=3,
-        max_length=300,
+        max_length=2000,
         description="Requête autonome et précise, en français (mots-clés, montants, références).",
     )
 

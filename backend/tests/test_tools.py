@@ -52,7 +52,7 @@ def test_unknown_tool_is_refused_without_running_anything() -> None:
     [
         {},
         {"requete": "ab"},
-        {"requete": "x" * 301},
+        {"requete": "x" * 2001},
         {"requete": 42},
         {"requete": "budget", "organization_id": str(uuid.uuid4())},  # élargir son périmètre
         ["budget"],
