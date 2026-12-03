@@ -5,6 +5,7 @@ import pytest
 from app.core.permissions import Actor
 from app.database.models import Classification
 from app.rag.answering import (
+    ANSWER_SCHEMA,
     ABSTENTION_MESSAGE,
     AnswerStatus,
     RagPipeline,
@@ -71,6 +72,19 @@ class FakeModel:
         if self.error:
             raise self.error
         return LLMResult(self.data, self.model_name, 100, 50, 0.01)
+
+
+def test_schema_forbids_an_empty_answer_and_decides_after_the_analysis() -> None:
+    answer, abstention = (branch["properties"] for branch in ANSWER_SCHEMA["anyOf"])
+    assert list(answer)[:2] == list(abstention)[:2] == ["analyse", "abstention"]
+    assert answer["faits"]["minItems"] == answer["reponse"]["minLength"] == 1
+    assert abstention["informations_manquantes"]["minItems"] == 1
+
+
+def test_short_abstention_gets_the_standard_message() -> None:
+    answer = validate_answer({"abstention": True, "informations_manquantes": ["le salaire"]}, PASSAGES)
+    assert (answer.status, answer.reason) == (AnswerStatus.ABSTAINED, "model_abstained")
+    assert (answer.answer, answer.missing_information) == (ABSTENTION_MESSAGE, ["le salaire"])
 
 
 # --- Prompt ---------------------------------------------------------------------------

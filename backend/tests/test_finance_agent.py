@@ -50,7 +50,7 @@ class AnalysisModel:
     def generate_json(self, system, user, schema, *, max_tokens=None) -> LLMResult:
         if schema is SUPERVISOR_SCHEMA:
             return LLMResult({"intention": "analyse"}, self.model_name, 1, 1, 0.01)
-        if "tableau" in schema["properties"]:
+        if "tableau" in schema.get("properties", {}):
             if isinstance(self.selection, Exception):
                 raise self.selection
             return LLMResult(self.selection, self.model_name, 1, 1, 0.01)
