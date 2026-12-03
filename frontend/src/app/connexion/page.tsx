@@ -26,9 +26,16 @@ export default function LoginPage() {
 
   return (
     <main className="login">
-      <AfricaMap />
+      <section>
+        <AfricaMap />
+        <ul>
+          <li><strong>Vos données restent chez vous</strong> Documents et réponses sont traités sur votre serveur.</li>
+          <li><strong>Chaque réponse est prouvée</strong> La page du document s&apos;ouvre à côté.</li>
+          <li><strong>Une personne décide</strong> Aucun rapport n&apos;est publié sans validation.</li>
+        </ul>
+      </section>
       <form method="post" onSubmit={submit}>
-        <p className="brand"><Logo size={56} /> AfriScope</p>
+        <p className="brand"><Logo size={44} /> AfriScope</p>
         <h1>L&apos;intelligence opérationnelle des entreprises africaines</h1>
         <label htmlFor="email">Adresse e-mail</label>
         <input id="email" name="email" type="email" autoComplete="username" required autoFocus />

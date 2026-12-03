@@ -28,7 +28,7 @@ export function PasswordForm() {
 
   return (
     <main className="login">
-      <AfricaMap />
+      <section><AfricaMap /></section>
       <form method="post" onSubmit={submit}>
         <h1>Choisissez votre mot de passe</h1>
         <p className="muted">Le mot de passe provisoire ne sert qu&apos;une fois. 12 caractères au moins.</p>
