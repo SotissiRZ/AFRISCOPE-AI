@@ -17,12 +17,16 @@ from sqlalchemy.orm import Session
 
 from app.agents.reporting_agent import REPORT_TYPE, ReportDraft
 from app.core.access import access_clause
-from app.core.permissions import Actor, Permission, PermissionDenied
-from app.database.models import DocumentChunk, Report, ReportStatus
+from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
+from app.database.models import Document, DocumentChunk, Report, ReportStatus
 from app.services import audit
 from app.services.storage import LocalFileStorage
 
 MAX_COMMENT_CHARS = 2000
+
+
+class ReportNotFound(Exception):
+    """Rapport absent, rejeté ou hors des habilitations de l'acteur."""
 
 
 class ReportService:
@@ -44,6 +48,29 @@ class ReportService:
             )
             if visible != len(chunk_ids):
                 raise PermissionDenied("Vous n'avez pas accès à toutes les sources de ce rapport.")
+
+    # --- Consultation ---------------------------------------------------------
+
+    def reports(self, actor: Actor) -> list[Report]:
+        """Rapports demandés par l'acteur, et tous ceux de l'organisation s'il peut valider.
+        Toujours limités à ceux dont il peut lire toutes les sources."""
+        query = select(Report).where(Report.organization_id == actor.organization_id)
+        if not has_permission(actor.permissions, Permission.REPORTS_VALIDATE):
+            query = query.where(Report.created_by == actor.user_id)
+        readable = set(self.session.scalars(select(Document.id).where(access_clause(actor, Document))))
+        return [
+            report
+            for report in self.session.scalars(query.order_by(Report.created_at.desc()))
+            if {uuid.UUID(c["document_id"]) for c in report.citations} <= readable
+        ]
+
+    def read(self, actor: Actor, report_id: uuid.UUID) -> tuple[Report, str]:
+        report = next((r for r in self.reports(actor) if r.id == report_id and r.storage_path), None)
+        if report is None:
+            raise ReportNotFound("Rapport introuvable.")
+        return report, self.storage.read(report.storage_path).decode("utf-8")
+
+    # --- Décision ---------------------------------------------------------------
 
     def record_decision(
         self,
