@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
+from app.core.permissions import Actor, Permission, PermissionDenied
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,10 @@ class Tool(ABC):
     description: ClassVar[str]
     arguments: ClassVar[type[ToolArguments]]
     permission: ClassVar[Permission]
+
+    def authorize(self, actor: Actor) -> None:
+        """Lève PermissionDenied. À étendre si une seule permission ne suffit pas."""
+        actor.require(self.permission)
 
     @abstractmethod
     def run(self, actor: Actor, args: ToolArguments) -> Any: ...
@@ -100,8 +104,10 @@ class ToolRegistry:
         if tool is None:
             return result(ToolStatus.UNKNOWN_TOOL, error=f"Outil non autorisé : {name!r}.")
         # Les droits sont vérifiés avant les arguments : un outil interdit ne révèle rien.
-        if not has_permission(actor.permissions, tool.permission):
-            return result(ToolStatus.DENIED, error=f"Permission requise : {tool.permission.value}.")
+        try:
+            tool.authorize(actor)
+        except PermissionDenied as exc:
+            return result(ToolStatus.DENIED, error=str(exc))
         if not isinstance(raw_arguments, dict):
             return result(ToolStatus.INVALID_ARGUMENTS, error="Les arguments doivent être un objet.")
         try:
