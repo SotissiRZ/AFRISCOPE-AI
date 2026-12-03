@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="96" alt="Logo AfriScope">
+
 # AfriScope Intelligence
 
 > L'intelligence opérationnelle des entreprises africaines.
