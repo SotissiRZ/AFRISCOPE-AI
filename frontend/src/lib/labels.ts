@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "document.updated": "Document mis à jour",
   "document.uploaded": "Document importé",
   "organization.updated": "Fiche entreprise modifiée",
+  "report.exported": "Rapport téléchargé",
   "report.rejected": "Rapport rejeté",
   "report.validated": "Rapport validé",
   "source.created": "Base de données connectée",

@@ -66,7 +66,13 @@ function Decided({ report }: { report: ReportItem }) {
     <>
       <div className="head">
         <p>{validated ? "Validé" : "Rejeté"}{report.comment ? ` : « ${report.comment} »` : ""}</p>
-        {data ? <button onClick={() => window.print()}><Icon name="print" /> Imprimer ou enregistrer en PDF</button> : null}
+        {data ? (
+          <>
+            <a className="button" href={`/api/reports/${report.id}/export?format=docx`}><Icon name="download" /> Word</a>
+            <a className="button" href={`/api/reports/${report.id}/export?format=xlsx`}><Icon name="download" /> Excel</a>
+            <button onClick={() => window.print()}><Icon name="print" /> PDF ou impression</button>
+          </>
+        ) : null}
       </div>
       {error ? <p className="notice bad" role="alert">{error.message}</p> : null}
       {data ? <Paper><Markdown text={data.markdown} /></Paper> : null}
