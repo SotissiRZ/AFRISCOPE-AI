@@ -10,6 +10,7 @@ Chaque question enregistre :
 
 import time
 import uuid
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -29,6 +30,7 @@ from app.rag.answering import AnswerStatus, RagAnswer, outcome_steps
 from app.services import audit
 
 MAX_QUESTION_CHARS = 2000
+FAILURE_MESSAGE = "Une erreur interne a empêché de répondre. Reposez votre question."
 
 
 class Answerer(Protocol):
@@ -63,6 +65,22 @@ def _assistant_text(answer: RagAnswer) -> str:
     return answer.answer
 
 
+def _details(answer: RagAnswer) -> dict:
+    """Réponse détaillée, réaffichée avec la conversation. Le contenu d'un brouillon de
+    rapport n'y figure pas : il n'est montré qu'à un validateur."""
+    details: dict = {"status": answer.status.value, "warnings": answer.warnings}
+    if answer.report is not None:
+        details["report_title"] = answer.report.get("title")
+    if answer.status is AnswerStatus.ANSWERED:
+        details |= {
+            "facts": [asdict(f) for f in answer.facts],
+            "deductions": [asdict(d) for d in answer.deductions],
+        }
+    if answer.status is not AnswerStatus.AWAITING_VALIDATION:
+        details |= {"contradictions": answer.contradictions, "missing_information": answer.missing_information}
+    return details
+
+
 class ChatService:
     def __init__(self, session: Session, pipeline: Answerer) -> None:
         self.session = session
@@ -71,6 +89,13 @@ class ChatService:
     def ask(
         self, actor: Actor, question: str, *, conversation_id: uuid.UUID | None = None
     ) -> tuple[RagAnswer, uuid.UUID]:
+        execution = self.submit(actor, question, conversation_id=conversation_id)
+        return self.run(actor, execution), execution.conversation_id
+
+    def submit(
+        self, actor: Actor, question: str, *, conversation_id: uuid.UUID | None = None
+    ) -> AgentExecution:
+        """Enregistre la question sans y répondre : `run` peut suivre en tâche de fond."""
         actor.require(Permission.CHAT_USE)
         question = question.strip()
         if not question:
@@ -91,42 +116,61 @@ class ChatService:
             )
         )
 
-        start = time.perf_counter()
-        answer = self.pipeline.answer(actor, question)
-        duration_ms = int((time.perf_counter() - start) * 1000)
-
-        self.session.add(
-            Message(
-                conversation_id=conversation.id,
-                organization_id=actor.organization_id,
-                role=MessageRole.ASSISTANT,
-                content=_assistant_text(answer),
-                citations=[c.as_dict() for c in answer.citations],
-                created_at=datetime.now(UTC),
-            )
-        )
-        trace = answer.trace or _trace(answer)
-        if answer.status is AnswerStatus.AWAITING_VALIDATION:
-            # Identifiant de reprise du graphe : la seule donnée nécessaire pour décider.
-            trace = trace + [{"step": "awaiting_validation", "thread_id": answer.report["thread_id"]}]
         execution = AgentExecution(
             organization_id=actor.organization_id,
             conversation_id=conversation.id,
             agent_name=self.pipeline.name,
-            status=_STATUS.get(answer.status, ExecutionStatus.SUCCEEDED),
-            execution_trace=trace,
-            duration_ms=duration_ms,
+            status=ExecutionStatus.PENDING,
         )
         self.session.add(execution)
-        self.session.flush()
+        self.session.commit()
+        return execution
+
+    def run(self, actor: Actor, execution: AgentExecution) -> RagAnswer:
+        """Répond à la dernière question de la conversation."""
+        question = self.session.scalars(
+            select(Message.content)
+            .where(Message.conversation_id == execution.conversation_id, Message.role == MessageRole.USER)
+            .order_by(Message.created_at.desc())
+            .limit(1)
+        ).one()
+        execution.status = ExecutionStatus.RUNNING
+        self.session.commit()
+        start = time.perf_counter()
+        try:
+            answer = self.pipeline.answer(actor, question)
+        except Exception:
+            self.session.rollback()
+            self.fail(execution)
+            raise
+        duration_ms = int((time.perf_counter() - start) * 1000)
+
+        trace = answer.trace or _trace(answer)
+        if answer.status is AnswerStatus.AWAITING_VALIDATION:
+            # Identifiant de reprise du graphe : la seule donnée nécessaire pour décider.
+            trace = trace + [{"step": "awaiting_validation", "thread_id": answer.report["thread_id"]}]
+        execution.status = _STATUS.get(answer.status, ExecutionStatus.SUCCEEDED)
+        execution.execution_trace = trace
+        execution.duration_ms = duration_ms
         if answer.report is not None and answer.status is AnswerStatus.AWAITING_VALIDATION:
             answer.report["execution_id"] = str(execution.id)
+        self.session.add(
+            Message(
+                conversation_id=execution.conversation_id,
+                organization_id=actor.organization_id,
+                role=MessageRole.ASSISTANT,
+                content=_assistant_text(answer),
+                citations=[c.as_dict() for c in answer.citations],
+                details=_details(answer),
+                created_at=datetime.now(UTC),
+            )
+        )
         audit.record(
             self.session,
             actor,
             "chat.question",
             resource_type="conversation",
-            resource_id=conversation.id,
+            resource_id=execution.conversation_id,
             details={
                 "status": answer.status.value,
                 "citations": len(answer.citations),
@@ -134,7 +178,22 @@ class ChatService:
             },
         )
         self.session.commit()
-        return answer, conversation.id
+        return answer
+
+    def fail(self, execution: AgentExecution, message: str = FAILURE_MESSAGE) -> None:
+        """Clôt une exécution qui n'a pas abouti ; la conversation l'indique."""
+        execution.status = ExecutionStatus.FAILED
+        self.session.add(
+            Message(
+                conversation_id=execution.conversation_id,
+                organization_id=execution.organization_id,
+                role=MessageRole.ASSISTANT,
+                content=message,
+                details={"status": AnswerStatus.FAILED.value},
+                created_at=datetime.now(UTC),
+            )
+        )
+        self.session.commit()
 
     def decide_report(
         self, validator: Actor, execution_id: uuid.UUID, *, approve: bool, comment: str | None = None
@@ -147,6 +206,7 @@ class ChatService:
                 AgentExecution.status == ExecutionStatus.AWAITING_VALIDATION,
                 AgentExecution.agent_name == self.pipeline.name,
             )
+            .with_for_update()  # deux validateurs simultanés : une seule décision
         ).one_or_none()
         resume = getattr(self.pipeline, "resume", None)
         if execution is None or resume is None:
