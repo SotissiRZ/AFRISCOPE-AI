@@ -1,7 +1,7 @@
 import { Icon } from "@/components/Icon";
 import { SourceLink, type Opened } from "@/components/Viewer";
 import type { Citation, Message, Statement } from "@/lib/api";
-import { typeset } from "@/lib/labels";
+import { pageLabel, typeset } from "@/lib/labels";
 
 const STATUS: Record<string, { label: string; tone: string }> = {
   abstained: { label: "Pas de réponse dans vos documents", tone: "warn" },
@@ -40,7 +40,7 @@ export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSour
               <SourceLink source={toSource(citation)} onOpen={onOpen}>
                 <Icon name="documents" />
                 <span>{citation.filename}</span>
-                <span className="muted">{citation.page_start ? `page ${citation.page_start}` : ""}</span>
+                <span className="muted">{pageLabel(citation.filename, citation.page_start)}</span>
               </SourceLink>
             </li>
           ))}
@@ -67,7 +67,7 @@ function Statements({ title, items, citations, onOpen }: {
             <span>
               {citations.filter((citation) => item.sources.includes(citation.number)).map((citation) => (
                 <SourceLink key={citation.number} className="ref" source={toSource(citation)} onOpen={onOpen}>
-                  p. {citation.page_start ?? citation.number}
+                  {pageLabel(citation.filename, citation.page_start).replace("page", "p.") || "source"}
                 </SourceLink>
               ))}
             </span>

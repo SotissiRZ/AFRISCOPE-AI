@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from "react";
 import { Icon } from "@/components/Icon";
-import { documentUrl } from "@/lib/labels";
+import { documentUrl, pageLabel } from "@/lib/labels";
 
 export type Opened = { id: string; filename: string; page: number | null };
 
@@ -11,7 +11,7 @@ export function Viewer({ opened, onClose }: { opened: Opened; onClose: () => voi
     <section className="viewer" aria-label={`Document ${opened.filename}`}>
       <header>
         <strong title={opened.filename}>{opened.filename}</strong>
-        {opened.page ? <span className="muted">page {opened.page}</span> : null}
+        <span className="muted">{pageLabel(opened.filename, opened.page)}</span>
         <a href={url} target="_blank" rel="noreferrer" aria-label="Ouvrir dans un onglet" title="Ouvrir dans un onglet"><Icon name="external" /></a>
         <button onClick={onClose} aria-label="Fermer le document" title="Fermer"><Icon name="close" /></button>
       </header>
@@ -31,7 +31,7 @@ export function SourceLink({ source, onOpen, children, className }: {
   }
   return (
     <a className={className} href={documentUrl(source.id, source.page)} target="_blank" rel="noreferrer"
-      title={source.page ? `${source.filename}, page ${source.page}` : undefined} onClick={open}>
+      title={[source.filename, pageLabel(source.filename, source.page)].filter(Boolean).join(", ")} onClick={open}>
       {children}
     </a>
   );

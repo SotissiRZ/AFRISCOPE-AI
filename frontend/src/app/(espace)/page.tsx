@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { can, canAnalyze, useProfile } from "@/components/Shell";
 import { Timeline } from "@/components/Timeline";
 import { useApi, type BudgetLine, type BudgetTable, type Deadline, type DocumentItem, type PendingReport } from "@/lib/api";
-import { documentUrl, formatAmount, formatPercent, formatShort, formatSigned } from "@/lib/labels";
+import { documentUrl, formatAmount, formatPercent, formatShort, formatSigned, pageLabel } from "@/lib/labels";
 import { decisions, reconcile, type Decision, type Step, type Totals } from "@/lib/pilotage";
 
 export default function OverviewPage() {
@@ -39,7 +39,7 @@ export default function OverviewPage() {
             <p className="muted">
               {table.actual_column} comparé à {table.budget_column}, dans l&apos;unité du document. Source :{" "}
               <a href={documentUrl(table.document_id, table.page)} target="_blank" rel="noreferrer">
-                {table.filename}{table.page ? `, page ${table.page}` : ""}
+                {[table.filename, pageLabel(table.filename, table.page)].filter(Boolean).join(", ")}
               </a>
             </p>
           ) : null}
@@ -65,8 +65,8 @@ export default function OverviewPage() {
             <>
               <h2>Résultats</h2>
               <p className="muted">
-                <Link href="/documents">Importez un rapport financier</Link> contenant un tableau qui compare budget et
-                réalisé : les indicateurs apparaîtront ici.
+                <Link href="/documents">Importez un rapport ou un fichier Excel</Link> dont un tableau a une colonne budget et une
+                colonne réalisé : les indicateurs apparaîtront ici.
               </p>
             </>
           )}
@@ -88,7 +88,7 @@ function headline(lines: BudgetLine[], result?: BudgetLine): string {
 }
 
 const asStep = (line: BudgetLine): Step => ({
-  label: line.label, from: 0, to: line.variance, tone: line.variance === 0 ? "even" : line.assessment === "défavorable" ? "bad" : "good", line,
+  label: line.label, from: 0, to: line.income ? line.variance : -line.variance, tone: line.variance === 0 ? "even" : line.assessment === "défavorable" ? "bad" : "good", line,
 });
 
 function Indicators({ totals }: { totals: Totals }) {

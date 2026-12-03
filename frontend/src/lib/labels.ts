@@ -80,5 +80,11 @@ export const formatSigned = (value: number) => spaced(signed.format(value));
 export const typeset = (text: string) =>
   text.replace(/([0-9]) (?=[0-9]{3})/g, "$1\u00a0").replace(/ (?=[%;:?!»])/g, "\u00a0").replace(/« /g, "«\u00a0");
 
+/** « page 2 », « feuille 1 », ou rien pour un format sans pages. */
+export function pageLabel(filename: string, page: number | null): string {
+  if (!page) return "";
+  if (/\.pdf$/i.test(filename)) return `page ${page}`;
+  return /\.xlsx$/i.test(filename) ? `feuille ${page}` : "";
+}
 export const documentUrl = (id: string, page?: number | null) =>
   `/api/documents/${id}/file${page ? `#page=${page}` : ""}`;

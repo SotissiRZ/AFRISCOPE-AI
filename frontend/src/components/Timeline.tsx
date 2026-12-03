@@ -45,7 +45,7 @@ export function Timeline({ contracts }: { contracts: Deadline[] }) {
             const notice = contract.notice_by ? localDate(contract.notice_by) : null;
             const tone = daysUntil(contract.due) < 0 ? "bad" : daysUntil(contract.due) <= 90 ? "warn" : "";
             return (
-              <tr key={contract.label + contract.due}>
+              <tr key={contract.label + contract.subject + contract.due}>
                 <th scope="row">
                   <a href={documentUrl(contract.document_id, contract.page)} target="_blank" rel="noreferrer">{contract.label}</a>
                   {contract.subject ? <span className="muted"> {contract.subject}</span> : null}

@@ -73,8 +73,8 @@ export default function CompanyPage() {
       <section className="panel">
         <h2>Données de l&apos;entreprise</h2>
         <p className="muted">
-          L&apos;assistant et le pilotage lisent les PDF importés dans <Link href="/documents">Documents</Link>. Aucune base de
-          données externe n&apos;est connectée.
+          L&apos;assistant et le pilotage lisent les fichiers importés dans <Link href="/documents">Documents</Link> : PDF, Word,
+          Excel, CSV et texte. Aucune base de données externe n&apos;est connectée.
         </p>
       </section>
     </main>

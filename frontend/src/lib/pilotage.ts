@@ -50,7 +50,7 @@ export function decisions(reports: PendingReport[], deadlines: Deadline[], docum
   const contracts = deadlines.flatMap((contract): (Decision & { order: number })[] => {
     const due = daysUntil(contract.due);
     const notice = contract.notice_by ? daysUntil(contract.notice_by) : null;
-    const base = { key: contract.label + contract.due, href: documentUrl(contract.document_id, contract.page), external: true };
+    const base = { key: contract.label + contract.subject + contract.due, href: documentUrl(contract.document_id, contract.page), external: true };
     if (notice !== null && notice >= 0 && notice <= HORIZON_DAYS) {
       return [{ ...base, order: notice, tone: "warn", title: `${contract.label} : renouveler ou dénoncer`,
         detail: `Préavis à donner avant le ${formatDay(contract.notice_by!)}, dans ${notice} j` }];

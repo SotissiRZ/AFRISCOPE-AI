@@ -62,15 +62,15 @@ export default function DocumentsPage() {
           <input type="search" aria-label="Filtrer les documents" placeholder="Filtrer" value={search} onChange={(e) => setSearch(e.target.value)} />
           {uploads ? (
             <button className={importing ? "" : "primary"} aria-expanded={importing} onClick={() => setImporting(!importing)}>
-              {importing ? "Annuler" : <><Icon name="plus" /> Importer un PDF</>}
+              {importing ? "Annuler" : <><Icon name="plus" /> Importer un fichier</>}
             </button>
           ) : null}
         </div>
         {importing ? (
           <form className="panel row" onSubmit={upload}>
             <div>
-              <label htmlFor="file">Fichier PDF</label>
-              <input id="file" name="file" type="file" accept="application/pdf,.pdf" required />
+              <label htmlFor="file">PDF, Word, Excel, CSV ou texte</label>
+              <input id="file" name="file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md" required />
             </div>
             <div>
               <label htmlFor="classification">Accès</label>
