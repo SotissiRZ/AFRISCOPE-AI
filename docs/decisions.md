@@ -1,6 +1,6 @@
 # Décisions techniques et points ouverts
 
-Mis à jour à la fin de la phase 6 (2026-12-03).
+Mis à jour à la fin de la phase 7 (2026-12-03).
 
 ## Décisions prises
 
@@ -30,10 +30,15 @@ Mis à jour à la fin de la phase 6 (2026-12-03).
 | Relance de la génération | Une fois au plus, si abstention avec un passage ≥ 0,83 ou sortie vide | Mesuré : 26/28 sans relance, 28/28 avec ; 2 relances, 48 s au total |
 | Rapports | Mis en forme sans LLM à partir d'une réponse vérifiée ; jamais à partir d'une abstention | Aucun fait nouveau introduit après la vérification |
 | Validation humaine | Droits du validateur, organisation et accès à toutes les sources vérifiés **avant** la reprise du graphe | LangGraph conserve une valeur de reprise même si le nœud échoue ensuite (faille trouvée en test) |
-| Points de sauvegarde | En mémoire, types relus sur liste fermée ; PostgreSQL en phase 7 | Pas d'API ni de file d'attente avant la phase 7 ; un redémarrage fait échouer proprement les validations en attente |
+| Points de sauvegarde | PostgreSQL (schéma `langgraph`), types relus sur liste fermée, effacés après la décision | Un brouillon survit à un redémarrage ; les extraits de documents qu'il contient ne restent pas en base |
 | Première analyse métier | Écarts budget / réalisé, à partir des tableaux déjà indexés | Aucune saisie ni table supplémentaire ; droits d'accès et sources des documents conservés |
 | Calculs | `Decimal` et rédaction par le code ; le modèle choisit le tableau et les postes dans une liste fermée | Aucun montant produit par le modèle ; 19 à 27 s par demande, contre 65 s en moyenne pour une réponse rédigée |
 | Périmètre d'analyse | `analytics:organization`, ou `analytics:department` limité à son département | Cahier, section 3 ; s'ajoute au filtre d'accès aux documents |
+| Interface | Next.js exporté en fichiers statiques, servis par FastAPI | Un seul serveur à installer et une seule origine ; aucun serveur Node en production |
+| Connexion | Session en base, jeton opaque dans un cookie `HttpOnly` et `SameSite=Strict` | Fermable immédiatement (compte désactivé, mot de passe changé), contrairement à un jeton JWT |
+| Travaux longs | Un fil par type de travail dans le serveur, état en base | Sur CPU, deux générations simultanées seraient plus lentes que deux successives ; pas de file externe à exploiter |
+| Assistant de l'interface | Workflow LangGraph de la phase 5 | Meilleure exactitude mesurée, et seul mode qui gère rapports et analyses |
+| Format de réponse du modèle | Courte analyse d'abord, puis réponse avec au moins un fait ou abstention motivée | `qwen3:4b` rendait un objet vide sur un document court (4 essais sur 4) |
 
 ## Points à trancher
 
@@ -117,6 +122,4 @@ Valeurs par défaut : 50 Mo et 1000 pages par fichier (`MAX_UPLOAD_MB`, `MAX_PDF
   nettement la génération.
 - Les calculs faits par le LLM dans une réponse rédigée restent signalés comme non
   vérifiés. Seuls les écarts budgétaires sont calculés par le code (phase 6).
-- Au chargement du modèle d'embedding, la bibliothèque Hugging Face contacte son serveur
-  pour vérifier la version du modèle (aucune donnée de document envoyée). À bloquer avant
-  un usage réel avec `HF_HUB_OFFLINE=1`, une fois le modèle téléchargé.
+- Une fois le modèle d'embedding téléchargé, plus aucun appel n'est fait à Hugging Face.

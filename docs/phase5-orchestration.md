@@ -203,6 +203,10 @@ Les deux scénarios sont couverts par des tests (`tests/test_workflow.py`).
 
 ### Points de sauvegarde
 
+> Depuis la phase 7, l'API les conserve dans PostgreSQL : un brouillon survit à un
+> redémarrage (voir [phase7-interface.md](phase7-interface.md)). Le texte ci-dessous
+> décrit la phase 5.
+
 Ils sont en mémoire (`InMemorySaver`) pour cette phase. Conséquences :
 
 - la décision doit être prise dans le même processus (d'où `--validateur` dans
