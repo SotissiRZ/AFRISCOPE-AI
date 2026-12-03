@@ -27,7 +27,7 @@ Mis à jour à la fin de la phase 5 (2026-12-03).
 | Orchestration | LangGraph 1.2 (MIT), sans LangChain ; traçage LangSmith désactivé | Interruption et reprise pour la validation humaine, embranchements explicites ; les appels au modèle restent ceux du projet |
 | Identité dans le graphe | Dans le contexte d'exécution, jamais dans l'état sauvegardé | Un point de sauvegarde ne peut ni révéler ni changer qui agit |
 | Superviseur | Intention dans une énumération fermée ; en cas de doute ou de panne : question | Mesuré : 62/65 ; aucune erreur ne déclenche d'action (aucun outil d'action n'existe) |
-| Relance de la génération | Une fois au plus, si abstention avec un passage ≥ 0,83 ou sortie vide | Corrige l'abstention aléatoire de la phase 4 sans coût pour les autres questions |
+| Relance de la génération | Une fois au plus, si abstention avec un passage ≥ 0,83 ou sortie vide | Mesuré : 26/28 sans relance, 28/28 avec ; 2 relances, 48 s au total |
 | Rapports | Mis en forme sans LLM à partir d'une réponse vérifiée ; jamais à partir d'une abstention | Aucun fait nouveau introduit après la vérification |
 | Validation humaine | Droits du validateur, organisation et accès à toutes les sources vérifiés **avant** la reprise du graphe | LangGraph conserve une valeur de reprise même si le nœud échoue ensuite (faille trouvée en test) |
 | Points de sauvegarde | En mémoire, types relus sur liste fermée ; PostgreSQL en phase 7 | Pas d'API ni de file d'attente avant la phase 7 ; un redémarrage fait échouer proprement les validations en attente |
@@ -78,8 +78,12 @@ Options envisagées :
 - relancer la génération une fois quand le modèle s'abstient alors que la similarité
   dépasse nettement le seuil : coûte une génération de plus dans ce cas seulement.
 
-**Phase 5** : la relance est implémentée dans le workflow (agent de vérification). Son
-effet reste à mesurer sur les 28 questions. La même variance touche le superviseur (une
+**Phase 5** : la relance est implémentée dans le workflow (agent de vérification).
+Mesurée sur les 28 questions : 2 relances, toutes deux utiles (26/28 sans relance,
+28/28 avec), aucune sur une question réellement sans réponse, 48 s de calcul en plus au
+total (voir [phase5-orchestration.md](phase5-orchestration.md)). Reste ouvert : la marge
+entre la question sans réponse la plus proche (0,827) et le seuil de relance (0,83) est
+étroite, à recalibrer sur le corpus réel. La même variance touche le superviseur (une
 demande classée différemment d'un passage à l'autre) : une température nulle pour le
 seul classement est à essayer.
 

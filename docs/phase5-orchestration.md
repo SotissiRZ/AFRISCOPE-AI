@@ -121,7 +121,44 @@ sans appel au modèle :
 Le seuil de 0,83 vient des mesures de la phase 3 : parmi les questions sans réponse dans
 les documents, la plus proche d'un passage atteint 0,827. Au-dessus, une abstention est probablement l'erreur
 aléatoire observée en phase 4 (2 fois sur 24, non reproduite en rejouant). La relance
-coûte une génération de plus (1 à 3 minutes), seulement dans ce cas.
+coûte une génération de plus, seulement dans ce cas.
+
+### Mesure de la relance (28 questions, qwen3:4b, CPU, 2026-12-03)
+
+La relance ne suit qu'une abstention : sans elle, la question aurait reçu cette
+abstention. L'exactitude « sans relance » se déduit donc de la même exécution, sur les
+mêmes générations (`scripts.evaluate_agent --systeme workflow`).
+
+| Mesure | Résultat |
+|---|---|
+| Exactitude sans relance | 26/28 |
+| **Exactitude avec relance** | **28/28** (24/24 simples, 4/4 composées) |
+| Relances déclenchées | 2, toutes deux utiles |
+| Relances sur une question réellement sans réponse | 0 |
+| Temps des relances | 48 s au total (22 et 26 s) |
+| Durée moyenne par question | 65 s (médiane 60 s), superviseur compris |
+
+Les deux abstentions corrigées :
+
+| Question | Meilleure similarité | Résultat |
+|---|---|---|
+| Quel est le résultat d'exploitation du premier trimestre ? | 0,838 | Abstention, puis réponse correcte |
+| Le risque de change est-il important ? | 0,841 | Abstention, puis réponse correcte |
+
+« Le risque de change » avait déjà été manquée par la chaîne simple en phase 4 :
+l'abstention à tort revient sur certaines questions, au même taux (2 sur 24 questions
+avec réponse). Les quatre abstentions légitimes par le modèle avaient une similarité de
+0,805 à 0,827 : aucune n'a été relancée.
+
+Deux réserves :
+- **marge étroite** : la question sans réponse la plus proche est à 0,827, pour un seuil
+  de relance à 0,83. Sur le corpus réel, les deux seuils seront à recalibrer avec
+  `scripts.evaluate_rag` ;
+- **zone non couverte** : une question avec réponse peut avoir un meilleur passage entre
+  0,80 et 0,83 (le minimum observé ici pour une réponse est 0,809). Une abstention à tort
+  dans cette zone ne serait pas relancée.
+
+Fichier : `data/evaluation/agent_20261203_0132.json`.
 
 ## Rapports et validation humaine (cahier 6.5)
 
@@ -205,9 +242,10 @@ mesurable, le temps est celui du modèle.
 
 - **Quatre yeux** : le DAF a `reports:validate` et peut valider son propre rapport. Le
   cahier ne tranche pas ; voir [decisions.md](decisions.md).
-- **Effet de la relance** : testée unitairement, elle ne s'est pas déclenchée dans les
-  mesures réelles de cette phase. Son effet sur les abstentions à tort reste à mesurer
-  sur les 28 questions d'évaluation (environ 45 minutes de calcul).
+- **Comportement par défaut** : la chaîne simple reste le mode par défaut de
+  `scripts.ask`. Le workflow obtient 28/28, contre 26/28 sans relance, pour une durée
+  comparable : c'est le candidat naturel pour l'API de la phase 7 (cahier 13 :
+  amélioration mesurée). L'échantillon reste petit (2 cas corrigés).
 - **Variance du superviseur** : une même demande peut changer de classe d'un passage à
   l'autre. Une température nulle pour le classement seul est une option simple.
 - **Rapport = réponse mise en forme** : une seule recherche, une seule génération. Un
