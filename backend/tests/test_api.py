@@ -317,6 +317,20 @@ def test_report_is_validated_by_another_person(api: Api) -> None:
         assert client.get(f"/api/reports/{report['id']}").status_code == 404
 
 
+# --- Vue d'ensemble ---
+
+
+def test_budget_overview_respects_the_analysis_scope(api: Api) -> None:
+    from tests.test_finance_tools import budget_document
+
+    budget_document(api.session, api.org, api.department)
+    [table] = api.login(RoleName.DEPARTMENT_MANAGER, department=api.department).get("/api/analytics/budget").json()
+    transport = next(line for line in table["lines"] if line["label"] == "Transport et carburant")
+    assert (transport["variance"], transport["percent"], transport["assessment"]) == (3_600_000, 20.0, "défavorable")
+    assert api.login(RoleName.EMPLOYEE, department=api.department).get("/api/analytics/budget").status_code == 403
+    assert api.login(RoleName.EXECUTIVE, make_org(api.session, "Autre")).get("/api/analytics/budget").json() == []
+
+
 # --- Redémarrage --------------------------------------------------------------------------------------
 
 
