@@ -18,6 +18,11 @@ psycopg[binary]==3.3.9
 alembic==1.20.1
 pgvector==0.5.1
 
+# Bases de données des entreprises (MySQL, SQL Server) et chiffrement de leurs mots de passe
+pymysql==1.2.4
+pymssql==2.4.6
+cryptography==51.0.0
+
 # Ingestion (PyMuPDF : licence AGPL-3.0, voir docs/decisions.md)
 pymupdf==2.2
 openpyxl==3.1.5  # Excel
