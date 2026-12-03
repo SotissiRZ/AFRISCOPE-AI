@@ -6,6 +6,7 @@ fastapi==0.165.0
 uvicorn[standard]==0.55.0
 pydantic==2.14.4
 pydantic-settings==2.16.3
+python-multipart==0.0.34  # import de fichiers
 httpx==0.29.0  # client du LLM local (Ollama) et client de test
 
 # Base de données
@@ -27,6 +28,7 @@ tokenizers==0.23.3
 # Installe aussi le client LangSmith : son traçage en ligne est désactivé dans
 # app/agents/workflow.py (aucun envoi externe, cahier des charges section 10).
 langgraph==1.2.25
+langgraph-checkpoint-postgres==3.2.1  # rapports en attente de validation
 
 # Tests
 pytest==9.2.0

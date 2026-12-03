@@ -184,6 +184,20 @@ class User(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+class UserSession(Base):
+    """Session de connexion. Seule l'empreinte du jeton est conservée : une copie de la
+    base ne permet pas de se connecter."""
+
+    __tablename__ = "user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # SHA-256 hex
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = _created_at()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 # --- Documents et passages --------------------------------------------------
 
 
@@ -313,6 +327,8 @@ class Message(Base):
     citations: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default="[]"
     )
+    # Réponse détaillée : statut, faits, déductions, manques, avertissements.
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
     created_at: Mapped[datetime] = _created_at()
 
 
