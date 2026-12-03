@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import get_session_factory
 from app.database.models import AgentExecution, Conversation, Document, ExecutionStatus, ProcessingStatus
+from app.rag.embeddings import get_embedder
 from app.rag.factory import build_assistant_workflow
 from app.services.auth_service import load_identity
 from app.services.chat_service import ChatService
@@ -49,6 +50,8 @@ class BackgroundJobs:
     def __init__(self) -> None:
         self._answers = _Worker("reponses")
         self._documents = _Worker("indexation")
+        # Environ une minute au premier chargement : autant ne pas l'imposer au premier utilisateur.
+        self._documents.submit(lambda: get_embedder().count_tokens(""))
 
     def answer(self, execution_id: uuid.UUID) -> None:
         self._answers.submit(lambda: _answer(execution_id))
