@@ -24,6 +24,7 @@ from app.database.models import (
     Message,
     MessageRole,
 )
+from app.agents.workflow import ValidationNotFound
 from app.rag.answering import AnswerStatus, RagAnswer, outcome_steps
 from app.services import audit
 
@@ -44,6 +45,22 @@ class InvalidQuestion(ValueError):
 
 class ConversationNotFound(Exception):
     """Conversation absente ou appartenant à un autre utilisateur."""
+
+
+class PendingReportNotFound(Exception):
+    """Aucun rapport en attente de validation pour cette exécution, dans l'organisation."""
+
+
+_STATUS = {
+    AnswerStatus.FAILED: ExecutionStatus.FAILED,
+    AnswerStatus.AWAITING_VALIDATION: ExecutionStatus.AWAITING_VALIDATION,
+}
+
+
+def _assistant_text(answer: RagAnswer) -> str:
+    if answer.status is AnswerStatus.AWAITING_VALIDATION:
+        return f"Brouillon de rapport « {answer.report['title']} » soumis à validation."
+    return answer.answer
 
 
 class ChatService:
@@ -83,25 +100,27 @@ class ChatService:
                 conversation_id=conversation.id,
                 organization_id=actor.organization_id,
                 role=MessageRole.ASSISTANT,
-                content=answer.answer,
+                content=_assistant_text(answer),
                 citations=[c.as_dict() for c in answer.citations],
                 created_at=datetime.now(UTC),
             )
         )
-        self.session.add(
-            AgentExecution(
-                organization_id=actor.organization_id,
-                conversation_id=conversation.id,
-                agent_name=self.pipeline.name,
-                status=(
-                    ExecutionStatus.FAILED
-                    if answer.status is AnswerStatus.FAILED
-                    else ExecutionStatus.SUCCEEDED
-                ),
-                execution_trace=answer.trace or _trace(answer),
-                duration_ms=duration_ms,
-            )
+        trace = answer.trace or _trace(answer)
+        if answer.status is AnswerStatus.AWAITING_VALIDATION:
+            # Identifiant de reprise du graphe : la seule donnée nécessaire pour décider.
+            trace = trace + [{"step": "awaiting_validation", "thread_id": answer.report["thread_id"]}]
+        execution = AgentExecution(
+            organization_id=actor.organization_id,
+            conversation_id=conversation.id,
+            agent_name=self.pipeline.name,
+            status=_STATUS.get(answer.status, ExecutionStatus.SUCCEEDED),
+            execution_trace=trace,
+            duration_ms=duration_ms,
         )
+        self.session.add(execution)
+        self.session.flush()
+        if answer.report is not None and answer.status is AnswerStatus.AWAITING_VALIDATION:
+            answer.report["execution_id"] = str(execution.id)
         audit.record(
             self.session,
             actor,
@@ -116,6 +135,55 @@ class ChatService:
         )
         self.session.commit()
         return answer, conversation.id
+
+    def decide_report(
+        self, validator: Actor, execution_id: uuid.UUID, *, approve: bool, comment: str | None = None
+    ) -> RagAnswer:
+        """Décision humaine sur un brouillon de rapport (droits vérifiés par le workflow)."""
+        execution = self.session.scalars(
+            select(AgentExecution).where(
+                AgentExecution.id == execution_id,
+                AgentExecution.organization_id == validator.organization_id,
+                AgentExecution.status == ExecutionStatus.AWAITING_VALIDATION,
+                AgentExecution.agent_name == self.pipeline.name,
+            )
+        ).one_or_none()
+        resume = getattr(self.pipeline, "resume", None)
+        if execution is None or resume is None:
+            raise PendingReportNotFound("Aucun rapport en attente pour cette exécution.")
+        thread_id = next(
+            s["thread_id"] for s in reversed(execution.execution_trace) if s.get("step") == "awaiting_validation"
+        )
+
+        start = time.perf_counter()
+        try:
+            answer = resume(validator, thread_id, approve=approve, comment=comment)
+        except ValidationNotFound:
+            # Points de sauvegarde en mémoire : un redémarrage les a effacés.
+            execution.status = ExecutionStatus.FAILED
+            execution.execution_trace = execution.execution_trace + [{"step": "validation_lost"}]
+            self.session.commit()
+            raise PendingReportNotFound(
+                "Le brouillon n'est plus disponible (redémarrage du service) : redemandez le rapport."
+            ) from None
+
+        execution.status = ExecutionStatus.SUCCEEDED
+        execution.execution_trace = answer.trace
+        execution.duration_ms = (execution.duration_ms or 0) + int((time.perf_counter() - start) * 1000)
+        report = answer.report or {}
+        verdict = "validé" if report.get("status") == "validated" else "rejeté"
+        self.session.add(
+            Message(
+                conversation_id=execution.conversation_id,
+                organization_id=validator.organization_id,
+                role=MessageRole.ASSISTANT,
+                content=f"Rapport « {report.get('title')} » {verdict}"
+                + (f" : {comment.strip()}" if comment and comment.strip() else "."),
+                created_at=datetime.now(UTC),
+            )
+        )
+        self.session.commit()
+        return answer
 
     def _conversation(
         self, actor: Actor, conversation_id: uuid.UUID | None, question: str

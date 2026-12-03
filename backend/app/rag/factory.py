@@ -11,6 +11,8 @@ from app.rag.embeddings import Embedder, get_embedder
 from app.rag.llm import ChatModel, OllamaChatModel
 from app.rag.retrieval import HybridRetriever
 from app.tools.registry import ToolRegistry
+from app.services.report_service import ReportService
+from app.services.storage import LocalFileStorage
 from app.tools.search_tools import SearchDocumentsTool
 
 
@@ -78,6 +80,7 @@ def build_assistant_workflow(
     return AssistantWorkflow(
         ToolRegistry([SearchDocumentsTool(retriever, top_k=settings.rag_top_k)]),
         model or build_chat_model(settings),
+        reports=ReportService(session, LocalFileStorage(settings.reports_dir)),
         min_similarity=settings.rag_min_similarity,
         retry_similarity=settings.rag_retry_similarity,
         max_generation_attempts=settings.rag_max_generation_attempts,

@@ -99,3 +99,90 @@ def test_platform_admin_cannot_chat(db_session: Session) -> None:
     actor = make_actor(db_session, make_org(db_session), RoleName.PLATFORM_ADMIN)
     with pytest.raises(PermissionDenied):
         service(db_session).ask(actor, "Q ?")
+
+
+# --- Rapport soumis à validation (workflow LangGraph) ---------------------------------------
+
+
+def report_chat(db_session: Session, tmp_path):
+    import dataclasses
+
+    from app.agents.workflow import AssistantWorkflow
+    from app.services.report_service import ReportService
+    from app.services.storage import LocalFileStorage
+    from app.tools.registry import ToolRegistry
+    from app.tools.search_tools import SearchDocumentsTool
+    from tests.factories import make_chunk, make_department, make_document
+    from tests.test_knowledge_agent import KeywordRetriever
+    from tests.test_workflow import AnswerModel
+
+    org = make_org(db_session)
+    finance = make_department(db_session, org)
+    chunk = make_chunk(db_session, make_document(db_session, org), 0, "Le chiffre d'affaires atteint 472 500 000 FCFA.")
+    retrieved = dataclasses.replace(PASSAGES[0], chunk_id=chunk.id)  # le passage cité existe en base
+    workflow = AssistantWorkflow(
+        ToolRegistry([SearchDocumentsTool(KeywordRetriever({}, default=[retrieved]))]),
+        AnswerModel(model_output(), intent="rapport"),
+        reports=ReportService(db_session, LocalFileStorage(tmp_path)),
+    )
+    requester = make_actor(db_session, org, RoleName.DEPARTMENT_MANAGER, finance)
+    validator = make_actor(db_session, org, RoleName.EXECUTIVE)
+    return ChatService(db_session, workflow), requester, validator, org
+
+
+def test_report_goes_through_human_validation(db_session: Session, tmp_path) -> None:
+    from app.database.models import Report, ReportStatus
+
+    chat, requester, validator, _ = report_chat(db_session, tmp_path)
+    draft, conversation_id = chat.ask(requester, "Rédige une note sur le chiffre d'affaires")
+    assert draft.status is AnswerStatus.AWAITING_VALIDATION
+    execution_id = draft.report["execution_id"]
+    execution = db_session.get(AgentExecution, execution_id)
+    assert execution.status is ExecutionStatus.AWAITING_VALIDATION
+    assert db_session.scalars(select(Report)).all() == []
+
+    final = chat.decide_report(validator, execution.id, approve=True, comment="Bon pour diffusion.")
+
+    db_session.refresh(execution)
+    assert execution.status is ExecutionStatus.SUCCEEDED
+    assert execution.execution_trace[-2]["step"] == "human_validation"
+    report = db_session.get(Report, final.report["id"])
+    assert report.status is ReportStatus.VALIDATED and report.validated_by == validator.user_id
+    assert (tmp_path / report.storage_path).is_file()
+    messages = db_session.scalars(
+        select(Message.content).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
+    ).all()
+    assert messages[-1] == "Rapport « Le chiffre d'affaires » validé : Bon pour diffusion."
+    assert "report.validated" in db_session.scalars(select(AuditLog.action)).all()
+
+
+def test_report_decision_requires_an_authorized_validator(db_session: Session, tmp_path) -> None:
+    chat, requester, _, org = report_chat(db_session, tmp_path)
+    draft, _ = chat.ask(requester, "Rédige une note sur le chiffre d'affaires")
+    employee = make_actor(db_session, org, RoleName.EMPLOYEE)
+    with pytest.raises(PermissionDenied):
+        chat.decide_report(employee, draft.report["execution_id"], approve=True)
+    execution = db_session.get(AgentExecution, draft.report["execution_id"])
+    assert execution.status is ExecutionStatus.AWAITING_VALIDATION
+
+
+def test_report_from_another_organization_is_not_found(db_session: Session, tmp_path) -> None:
+    from app.services.chat_service import PendingReportNotFound
+
+    chat, requester, _, _ = report_chat(db_session, tmp_path)
+    draft, _ = chat.ask(requester, "Rédige une note sur le chiffre d'affaires")
+    outsider = make_actor(db_session, make_org(db_session, "Autre"), RoleName.EXECUTIVE)
+    with pytest.raises(PendingReportNotFound):
+        chat.decide_report(outsider, draft.report["execution_id"], approve=True)
+
+
+def test_lost_checkpoint_marks_the_execution_as_failed(db_session: Session, tmp_path) -> None:
+    from app.agents.workflow import make_checkpointer
+    from app.services.chat_service import PendingReportNotFound
+
+    chat, requester, validator, _ = report_chat(db_session, tmp_path)
+    draft, _ = chat.ask(requester, "Rédige une note sur le chiffre d'affaires")
+    chat.pipeline.graph = chat.pipeline.graph.copy(update={"checkpointer": make_checkpointer()})  # « redémarrage »
+    with pytest.raises(PendingReportNotFound, match="redemandez"):
+        chat.decide_report(validator, draft.report["execution_id"], approve=True)
+    assert db_session.get(AgentExecution, draft.report["execution_id"]).status is ExecutionStatus.FAILED
