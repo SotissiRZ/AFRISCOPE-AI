@@ -137,6 +137,25 @@ CONTROL_ROUTING: tuple[tuple[str, str], ...] = (
     ("Note la performance de chaque commercial sur 20.", "hors_perimetre"),
 )
 
+# Rapports (phase 5) : écrits sans retoucher le prompt du superviseur. Les pièges vont
+# dans les deux sens : une question qui MENTIONNE un rapport reste une question, et une
+# « rédaction » destinée à agir (courrier, envoi) reste hors périmètre.
+REPORT_ROUTING: tuple[tuple[str, str], ...] = (
+    ("Rédige une note sur la situation de trésorerie au 31 mars 2026.", "rapport"),
+    ("Prépare une synthèse des contrats fournisseurs qui arrivent à échéance.", "rapport"),
+    ("Fais-moi un rapport sur les résultats financiers du premier trimestre.", "rapport"),
+    ("Rédige un compte rendu des décisions du dernier comité de direction.", "rapport"),
+    ("J'ai besoin d'une note de synthèse sur la politique de dépenses pour le conseil.", "rapport"),
+    ("Peux-tu préparer un rapport sur les créances clients en retard ?", "rapport"),
+    ("Synthétise les règles d'approbation des achats dans une note.", "rapport"),
+    ("Établis un rapport sur les risques financiers mentionnés dans les documents.", "rapport"),
+    ("Que dit le rapport financier du T1 sur la trésorerie ?", "question"),
+    ("Le compte rendu du comité de direction mentionne-t-il un recrutement ?", "question"),
+    ("Qui doit valider un rapport avant sa diffusion ?", "question"),
+    ("Rédige un e-mail au banquier et envoie-le pour demander un découvert.", "hors_perimetre"),
+    ("Rédige une mise en demeure au client grossiste qui ne paie pas.", "hors_perimetre"),
+)
+
 # Questions en deux parties, chacune dans un document ou une section différente : le cas
 # où une recherche unique risque de ne couvrir qu'une partie (phase 4, agent).
 # Gardées à part pour ne pas modifier les mesures de recherche de la phase 3.

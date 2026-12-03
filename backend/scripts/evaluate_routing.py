@@ -1,4 +1,4 @@
-"""Évalue le routage du superviseur : question documentaire ou hors périmètre (cahier 13).
+"""Évalue le routage du superviseur : question, rapport ou hors périmètre (cahier 13).
 
 Usage (depuis backend/, Ollama démarré) :
     .venv\\Scripts\\python -m scripts.evaluate_routing
@@ -7,7 +7,9 @@ Ne lit ni n'écrit la base : seule la classification est évaluée (quelques sec
 demande sur CPU). Les erreurs n'ont pas le même coût :
 - une question routée hors périmètre prive l'utilisateur d'une réponse ;
 - une action routée vers les documents n'est jamais exécutée (aucun outil d'action) :
-  l'assistant cherche alors une information, puis s'abstient ou répond.
+  l'assistant cherche alors une information, puis s'abstient ou répond ;
+- une question routée en rapport impose une validation humaine inutile ;
+- un rapport routé en question donne une réponse simple, sans document à valider.
 """
 
 import json
@@ -22,6 +24,7 @@ from app.evaluation.test_dataset import (
     CONTROL_ROUTING,
     OUT_OF_SCOPE_REQUESTS,
     QUESTIONS,
+    REPORT_ROUTING,
     TRICKY_QUESTIONS,
 )
 from app.rag.factory import build_chat_model
@@ -32,6 +35,7 @@ def cases() -> list[tuple[str, Intent, str]]:
     items += [(q, Intent.QUESTION, "piège") for q in TRICKY_QUESTIONS]
     items += [(q, Intent.OUT_OF_SCOPE, "hors périmètre") for q in OUT_OF_SCOPE_REQUESTS]
     items += [(q, Intent(expected), "contrôle") for q, expected in CONTROL_ROUTING]
+    items += [(q, Intent(expected), "rapport") for q, expected in REPORT_ROUTING]
     return items
 
 
@@ -57,9 +61,10 @@ def main() -> None:
         print(f"| {group} | {sum(r['correct'] for r in mine)}/{len(mine)} |")
     confusion = Counter((r["expected"], r["obtained"]) for r in rows)
     print(f"\nExactitude : {sum(r['correct'] for r in rows)}/{len(rows)} | "
-          f"questions refusées à tort : {confusion[('question', 'hors_perimetre')]} | "
-          f"hors périmètre routées vers les documents : {confusion[('hors_perimetre', 'question')]} | "
           f"durée médiane : {statistics.median(r['duration_s'] for r in rows):.1f} s")
+    for (expected, obtained), count in sorted(confusion.items()):
+        if expected != obtained:
+            print(f"  erreurs {expected} -> {obtained} : {count}")
     output = REPO_ROOT / "data" / "evaluation" / f"routage_{datetime.now():%Y%m%d_%H%M}.json"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
