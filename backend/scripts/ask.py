@@ -4,6 +4,7 @@ Usage (depuis backend/) :
     .venv\\Scripts\\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
     .venv\\Scripts\\python -m scripts.ask --org baobab --compte collaborateur "Quel est le seuil d'appel d'offres ?"
     .venv\\Scripts\\python -m scripts.ask --org kora --agent "Quel est le solde de trésorerie et qui approuve un achat de 3 millions ?"
+    .venv\\Scripts\\python -m scripts.ask --org kora --mode workflow "Quel est le solde de trésorerie au 31 mars 2026 ?"
 
 Les droits du compte s'appliquent : « collaborateur » ne voit pas les documents
 confidentiels. Chaque question est journalisée comme depuis l'interface.
@@ -18,7 +19,7 @@ from app.core.permissions import Actor
 from app.database.connection import get_session_factory
 from app.database.models import Role, User
 from app.rag.answering import AnswerStatus, RagAnswer
-from app.rag.factory import build_knowledge_agent, build_rag_pipeline
+from app.rag.factory import build_assistant_workflow, build_knowledge_agent, build_rag_pipeline
 from app.services.chat_service import ChatService
 from scripts.demo_corpus import ORGANIZATIONS
 from scripts.seed_demo import ACCOUNTS
@@ -42,14 +43,15 @@ def _actor(session, org_key: str, login: str) -> Actor:
 
 
 def _print_agent_steps(answer: RagAnswer) -> None:
-    print("\nÉtapes de l'agent :")
+    print("\nÉtapes :")
     for step in answer.trace:
         kind = step["step"]
         if kind == "search":
             found = ", ".join(
-                f"S{p['number']}" + ("" if p["new"] else " (déjà vu)") for p in step.get("passages", [])
+                f"S{p['number']}" + ("" if p.get("new", True) else " (déjà vu)") for p in step.get("passages", [])
             )
-            print(f"  [recherche {step['origin']}] « {step['query']} » -> {found or step.get('error') or 'aucun passage'}")
+            query = f" « {step['query']} »" if step.get("query") else ""
+            print(f"  [recherche {step['origin']}]{query} -> {found or step.get('error') or 'aucun passage'}")
         elif kind == "decision":
             detail = step.get("arguments") or step.get("error")
             print(f"  [décision] {step.get('action')} {detail} : {step.get('motif', '')} ({step.get('duration_s', 0):.0f} s)")
@@ -57,6 +59,11 @@ def _print_agent_steps(answer: RagAnswer) -> None:
             print(f"  [refusée] {step['reason']}")
         elif kind == "stop":
             print(f"  [arrêt] {step['reason']}" + (f" ({step['detail']})" if step.get("detail") else ""))
+        elif kind == "generation" and "attempt" in step:
+            print(f"  [génération {step['attempt']}] {step['status']}"
+                  + (f" ({step['reason']})" if step.get("reason") else "") + f" ({step['duration_s']:.0f} s)")
+        elif kind == "review":
+            print(f"  [vérification] {step['verdict']} : {step['reason']}")
 
 
 def _print(answer: RagAnswer) -> None:
@@ -93,18 +100,23 @@ def _print(answer: RagAnswer) -> None:
     print(f"Durées : {timings}" + (f" | modèle : {answer.model}" if answer.model else ""))
 
 
+BUILDERS = {"rag": build_rag_pipeline, "agent": build_knowledge_agent, "workflow": build_assistant_workflow}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Question au RAG (ou à l'agent) au nom d'un compte de démo")
     parser.add_argument("question")
     parser.add_argument("--org", required=True, help="kora ou baobab")
     parser.add_argument("--compte", default="daf", choices=[login for login, _, _ in ACCOUNTS])
-    parser.add_argument("--agent", action="store_true", help="agent de recherche au lieu de la chaîne RAG simple")
+    parser.add_argument("--mode", choices=list(BUILDERS), default="rag",
+                        help="rag : chaîne simple ; agent : agent de recherche ; workflow : graphe LangGraph")
+    parser.add_argument("--agent", action="store_true", help="raccourci pour --mode agent")
     args = parser.parse_args()
 
     session = get_session_factory()()
     try:
         actor = _actor(session, args.org, args.compte)
-        build = build_knowledge_agent if args.agent else build_rag_pipeline
+        build = BUILDERS["agent" if args.agent else args.mode]
         answer, _ = ChatService(session, build(session)).ask(actor, args.question)
         _print(answer)
     finally:
