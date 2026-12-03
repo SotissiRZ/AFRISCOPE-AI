@@ -7,11 +7,13 @@ documents, assistant et rapports. Installation et lancement : voir le [README](.
 
 | Page | Collaborateur | Responsable de département | Direction générale | Administrateur |
 |---|---|---|---|---|
-| Vue d'ensemble (écarts budgétaires) | | son département | ✅ | |
+| Pilotage (résultats, décisions, échéances des contrats) | | son département | ✅ | |
 | Assistant | ✅ | ✅ | ✅ | ✅ |
 | Documents | lecture | lecture et import | lecture | lecture, import, suppression |
 | Rapports | | demande et validation | demande et validation | |
-| Comptes et départements | | | | ✅ |
+| Entreprise et départements | | | | ✅ |
+| Comptes | | | | ✅ |
+| Journal d'audit | | | | ✅ |
 
 Les menus suivent les droits du compte, mais c'est le serveur qui les vérifie, à chaque
 requête. Les documents affichés suivent la matrice d'accès de [decisions.md](decisions.md).
@@ -32,7 +34,7 @@ erreur avec la marche à suivre ; un rapport en attente de validation est conser
 | Dossier | Rôle |
 |---|---|
 | `frontend/src/app` | Pages |
-| `frontend/src/components` | Menu, réponse sourcée, changement de mot de passe |
+| `frontend/src/components` | Menu, barre de recherche (Ctrl+K), réponse sourcée, lecture des PDF |
 | `backend/app/api/routes` | Routes de l'API |
 | `backend/app/services` | Règles métier, droits, tâches de fond |
 
@@ -72,7 +74,12 @@ Les 26 autres questions n'ont pas été remesurées après ce plafonnement.
 
 ## Limites
 
-- Les rapports se lisent à l'écran et s'impriment ; pas d'export PDF, Word ou Excel.
+- Les rapports s'impriment ou s'enregistrent en PDF depuis le navigateur ; pas d'export Word
+  ou Excel.
+- Les données viennent des PDF importés : aucune connexion à une base de données, un logiciel
+  comptable ou un ERP.
+- Les échéances et les indicateurs sont lus dans les tableaux des documents. Le passage du
+  résultat prévu au réalisé n'apparaît que si les postes s'additionnent exactement.
 - Seuls les PDF contenant du texte sont acceptés, pas les documents numérisés.
 - Chaque question est traitée seule, sans mémoire des précédentes.
 - Une réponse prend une à deux minutes sur CPU, et les questions de tous les utilisateurs
