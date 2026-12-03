@@ -15,7 +15,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 3 | RAG sourcé : recherche hybride, réponses citées, abstention | ✅ voir [docs/phase3-rag.md](docs/phase3-rag.md) |
 | 4 | Premier agent : outil de recherche, état, limites, conditions d'arrêt | ✅ voir [docs/phase4-agent.md](docs/phase4-agent.md) |
 | 5 | Orchestration LangGraph : superviseur, vérification, rapports, validation humaine | ✅ voir [docs/phase5-orchestration.md](docs/phase5-orchestration.md) |
-| 6–8 | Métier, interface, stabilisation | ⏳ |
+| 6 | Intelligence métier : analyse des écarts budgétaires | ✅ voir [docs/phase6-analyse.md](docs/phase6-analyse.md) |
+| 7–8 | Interface, stabilisation | ⏳ |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
@@ -86,6 +87,10 @@ générale) :
 .venv\Scripts\python -m scripts.ask --org kora --mode workflow "Quel est le solde de trésorerie au 31 mars 2026 ?"
 .venv\Scripts\python -m scripts.ask --org kora --mode workflow --validateur dg "Rédige une note sur la trésorerie"
 .venv\Scripts\python -m scripts.evaluate_routing   # exactitude du superviseur
+
+# Analyse budgétaire (phase 6) : écarts calculés par le code
+.venv\Scripts\python -m scripts.ask --org kora --mode workflow "Quels postes dépassent le budget du premier trimestre ?"
+.venv\Scripts\python -m scripts.evaluate_analysis   # choix du tableau et des postes
 ```
 
 Un rapport validé est enregistré dans `data/reports/<organisation>/`. Rien n'est envoyé

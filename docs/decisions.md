@@ -1,6 +1,6 @@
 # Décisions techniques et points ouverts
 
-Mis à jour à la fin de la phase 5 (2026-12-03).
+Mis à jour à la fin de la phase 6 (2026-12-03).
 
 ## Décisions prises
 
@@ -31,6 +31,9 @@ Mis à jour à la fin de la phase 5 (2026-12-03).
 | Rapports | Mis en forme sans LLM à partir d'une réponse vérifiée ; jamais à partir d'une abstention | Aucun fait nouveau introduit après la vérification |
 | Validation humaine | Droits du validateur, organisation et accès à toutes les sources vérifiés **avant** la reprise du graphe | LangGraph conserve une valeur de reprise même si le nœud échoue ensuite (faille trouvée en test) |
 | Points de sauvegarde | En mémoire, types relus sur liste fermée ; PostgreSQL en phase 7 | Pas d'API ni de file d'attente avant la phase 7 ; un redémarrage fait échouer proprement les validations en attente |
+| Première analyse métier | Écarts budget / réalisé, à partir des tableaux déjà indexés | Aucune saisie ni table supplémentaire ; droits d'accès et sources des documents conservés |
+| Calculs | `Decimal` et rédaction par le code ; le modèle choisit le tableau et les postes dans une liste fermée | Aucun montant produit par le modèle ; 19 à 27 s par demande, contre 65 s en moyenne pour une réponse rédigée |
+| Périmètre d'analyse | `analytics:organization`, ou `analytics:department` limité à son département | Cahier, section 3 ; s'ajoute au filtre d'accès aux documents |
 
 ## Points à trancher
 
@@ -112,5 +115,8 @@ Valeurs par défaut : 50 Mo et 1000 pages par fichier (`MAX_UPLOAD_MB`, `MAX_PDF
 - Une réponse prend 1 à 2 minutes sur CPU. La RAM est le facteur limitant : le modèle
   occupe environ 3 Go, et fermer les applications gourmandes (navigateur, IDE) accélère
   nettement la génération.
-- Les calculs (sommes, écarts) faits par le LLM sont signalés comme non vérifiés. Les
-  outils de calcul déterministes arrivent en phase 6.
+- Les calculs faits par le LLM dans une réponse rédigée restent signalés comme non
+  vérifiés. Seuls les écarts budgétaires sont calculés par le code (phase 6).
+- Au chargement du modèle d'embedding, la bibliothèque Hugging Face contacte son serveur
+  pour vérifier la version du modèle (aucune donnée de document envoyée). À bloquer avant
+  un usage réel avec `HF_HUB_OFFLINE=1`, une fois le modèle téléchargé.
