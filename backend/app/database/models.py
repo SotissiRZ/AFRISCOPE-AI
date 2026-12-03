@@ -346,10 +346,18 @@ class AgentExecution(Base):
 
 
 class Report(Base):
+    """Rapport produit par le workflow. Enregistré seulement après une décision humaine :
+    validé (fichier écrit dans le stockage) ou rejeté (aucun fichier, décision tracée)."""
+
     __tablename__ = "reports"
     __table_args__ = (
         ForeignKeyConstraint(
             ["created_by", "organization_id"],
+            ["users.id", "users.organization_id"],
+        ),
+        # Le validateur appartient forcément à la même organisation que le rapport.
+        ForeignKeyConstraint(
+            ["validated_by", "organization_id"],
             ["users.id", "users.organization_id"],
         ),
     )
@@ -358,10 +366,16 @@ class Report(Base):
     organization_id: Mapped[uuid.UUID] = _org_fk()
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     report_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(300))
     storage_path: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[ReportStatus] = mapped_column(
         _enum(ReportStatus, "report_status"), nullable=False, default=ReportStatus.DRAFT
     )
+    # Passages cités : identifiants seulement, pour retrouver les sources d'un rapport.
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, server_default="[]")
+    validated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validation_comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
 
 
