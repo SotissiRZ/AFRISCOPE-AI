@@ -50,17 +50,20 @@ class BudgetTable:
         return [line.label for line, _ in self.rows]
 
 
-def analytics_scope(actor: Actor) -> ColumnElement[bool]:
+def analytics_scope(actor: Actor, model: type[Document | DocumentChunk] = DocumentChunk) -> ColumnElement[bool]:
     """Périmètre d'analyse : toute l'organisation, ou le département de l'utilisateur."""
     if has_permission(actor.permissions, Permission.ANALYTICS_ORGANIZATION):
         return true()
     if has_permission(actor.permissions, Permission.ANALYTICS_DEPARTMENT) and actor.department_id:
-        return DocumentChunk.department_id == actor.department_id
+        return model.department_id == actor.department_id
     raise PermissionDenied("Permission d'analyse requise.")
 
 
-def table_chunks(session: Session, actor: Actor) -> Sequence[Row[tuple[DocumentChunk, str]]]:
-    """Passages contenant un tableau que l'utilisateur peut analyser, documents récents d'abord."""
+def table_chunks(session: Session, actor: Actor, words: str) -> Sequence[Row[tuple[DocumentChunk, str]]]:
+    """Passages contenant un tableau que l'utilisateur peut analyser, documents récents d'abord.
+
+    `words` (expression PostgreSQL) écarte les autres tableaux : sans lui, un fichier de milliers
+    de lignes occuperait à lui seul les `MAX_TABLE_CHUNKS` passages."""
     return session.execute(
         select(DocumentChunk, Document.filename)
         .join(
@@ -75,6 +78,7 @@ def table_chunks(session: Session, actor: Actor) -> Sequence[Row[tuple[DocumentC
             analytics_scope(actor),
             Document.processing_status == ProcessingStatus.INDEXED,
             DocumentChunk.extra_metadata["has_table"].as_boolean(),
+            DocumentChunk.content.regexp_match(words, flags="i"),
         )
         .order_by(Document.created_at.desc(), Document.id, DocumentChunk.chunk_index)
         .limit(MAX_TABLE_CHUNKS)
@@ -86,7 +90,7 @@ class BudgetReader:
         self.session = session
 
     def tables(self, actor: Actor) -> list[BudgetTable]:
-        rows = table_chunks(self.session, actor)
+        rows = table_chunks(self.session, actor, "budget|pr[eé]vu|pr[eé]vision")
         tables: list[BudgetTable] = []
         previous: tuple[DocumentChunk, ParsedTable] | None = None  # dernier tableau du passage précédent
         for chunk, filename in rows:

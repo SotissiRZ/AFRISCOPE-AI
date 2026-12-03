@@ -13,6 +13,7 @@ Conventions :
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -27,6 +28,17 @@ def fold(text: str) -> str:
     """Minuscules sans accents, pour comparer des libellés."""
     decomposed = unicodedata.normalize("NFKD", text.replace("’", "'").lower())
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).strip()
+
+
+def parse_date(text: str) -> date | None:
+    """jj/mm/aaaa, jj/mm/aa ou aaaa-mm-jj, suivi ou non d'une heure."""
+    day = re.split(r"[ T]", text.strip(), maxsplit=1)[0]
+    for pattern in ("%d/%m/%Y", "%Y-%m-%d", "%d/%m/%y"):
+        try:
+            return datetime.strptime(day, pattern).date()
+        except ValueError:
+            continue
+    return None
 
 
 # --- Nombres ------------------------------------------------------------------------------

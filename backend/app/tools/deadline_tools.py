@@ -8,16 +8,17 @@ import re
 import uuid
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Actor
 from app.database.models import DocumentChunk
-from app.tools.calculation_tools import find_columns, fold, markdown_tables, parse_number
+from app.tools.calculation_tools import find_columns, fold, markdown_tables, parse_date, parse_number
 from app.tools.finance_tools import table_chunks
 
+DEADLINE_WORDS = "[eé]ch[eé]ance|expiration|date de fin"
 _NOTICE = re.compile(r"(\d{1,3})\s*(mois|jours?)\b")
 
 
@@ -28,15 +29,6 @@ class Deadline:
     due: date
     notice_by: date | None
     amount: Decimal | None
-
-
-def _date(text: str) -> date | None:
-    for pattern in ("%d/%m/%Y", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(text.strip(), pattern).date()
-        except ValueError:
-            continue
-    return None
 
 
 def notice_deadline(due: date, notice: str) -> date | None:
@@ -62,7 +54,7 @@ def parse_deadlines(content: str) -> list[Deadline]:
         amounts, notices = find_columns(header, r"\bmontant"), find_columns(header, r"\bpreavis")
         subjects = find_columns(header, r"\bobjet|\bnature|\bdesignation|\bservice")
         for row in rows:
-            due = _date(row[due_columns[0]]) if len(row) == len(header) else None
+            due = parse_date(row[due_columns[0]]) if len(row) == len(header) else None
             if due is None or not row[0]:
                 continue
             found.append(
@@ -82,7 +74,7 @@ def read_deadlines(session: Session, actor: Actor) -> list[tuple[Deadline, Docum
     qu'une fois, d'après le document le plus récent."""
     found: dict[tuple[str, str], tuple[Deadline, DocumentChunk, str]] = {}
     owners: dict[tuple[str, str | date], uuid.UUID] = {}
-    for chunk, filename in table_chunks(session, actor):
+    for chunk, filename in table_chunks(session, actor, DEADLINE_WORDS):
         for line in parse_deadlines(chunk.content):
             label, subject = fold(line.label), fold(line.subject or "")
             # Même fournisseur, et même objet ou même échéance : c'est le même contrat.
