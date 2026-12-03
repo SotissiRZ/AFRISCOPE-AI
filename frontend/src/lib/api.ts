@@ -55,6 +55,7 @@ export type Profile = {
   must_change_password: boolean;
 };
 
+export type Company = { name: string; country: string | null; industry: string | null };
 export type Department = { id: string; name: string };
 export type Account = { id: string; email: string; role: string; status: string; department_id: string | null };
 
@@ -117,6 +118,7 @@ export type BudgetLine = {
   variance: number;
   percent: number | null;
   assessment: string;
+  income: boolean;
   issues: string[];
 };
 export type BudgetTable = {
@@ -129,3 +131,16 @@ export type BudgetTable = {
   lines: BudgetLine[];
   unreadable: string[];
 };
+export type Deadline = {
+  label: string;
+  subject: string | null;
+  due: string;
+  notice_by: string | null;
+  amount: number | null;
+  document_id: string;
+  filename: string;
+  page: number | null;
+};
+
+export type ServiceStatus = { model: string; model_ready: boolean };
+export type AuditEntry = { id: string; action: string; email: string | null; timestamp: string };
