@@ -1,3 +1,6 @@
+# Versions exactes de toutes les dépendances, y compris indirectes
+-c constraints.txt
+
 # PyTorch en version CPU (la version CUDA pèse plus de 2 Go et le GPU n'est pas utilisable)
 --extra-index-url https://download.pytorch.org/whl/cpu
 
