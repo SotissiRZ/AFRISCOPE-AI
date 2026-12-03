@@ -76,8 +76,8 @@ Les 26 autres questions n'ont pas été remesurées après ce plafonnement.
 
 - Les rapports s'impriment ou s'enregistrent en PDF depuis le navigateur ; pas d'export Word
   ou Excel.
-- Les données viennent des fichiers importés : aucune connexion à une base de données, un
-  logiciel comptable ou un ERP.
+- Une table importée d'une base de données est une copie, à actualiser à la main, limitée à
+  20 000 lignes. Au-delà, créer dans la base une vue qui la résume.
 - Les échéances et les indicateurs sont lus dans les tableaux des documents. Le passage du
   résultat prévu au réalisé n'apparaît que si les postes s'additionnent exactement.
 - Les documents numérisés (images sans texte) ne sont pas lus.

@@ -40,6 +40,10 @@ Mis à jour à la fin de la phase 7 (2026-12-03).
 | Assistant de l'interface | Workflow LangGraph de la phase 5 | Meilleure exactitude mesurée, et seul mode qui gère rapports et analyses |
 | Format de réponse du modèle | Courte analyse d'abord, puis réponse avec au moins un fait ou abstention motivée | `qwen3:4b` rendait un objet vide sur un document court (4 essais sur 4) |
 
+| Bases de données des entreprises | Une table ou une vue choisie par l'administrateur devient un document ; aucune requête écrite par le modèle | Lecture seule par construction, mêmes droits et mêmes citations que les autres documents |
+| Mots de passe des bases externes | Chiffrés (Fernet), clé dans `data/secret.key`, hors de la base et des sauvegardes | Une copie de la base ne suffit pas à les lire ; à ressaisir après une restauration sur une autre machine |
+| Formats sans pages | Word, CSV et texte : lecture dans le navigateur sans script ; Excel : une feuille compte pour une page | Même lien vers la source que pour un PDF |
+
 ## Points à trancher
 
 ### 1. Licence de PyMuPDF (AGPL-3.0) — avant toute offre SaaS
