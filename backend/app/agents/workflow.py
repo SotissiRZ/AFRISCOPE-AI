@@ -39,7 +39,7 @@ from langgraph.types import Command, interrupt
 from app.agents.finance_agent import analyze_budget
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
 from app.agents.reporting_agent import ReportDraft, draft_report
-from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, Intent, classify
+from app.agents.supervisor import ABOUT_MESSAGE, OUT_OF_SCOPE_MESSAGE, Intent, classify
 from app.agents.verification_agent import Verdict, review
 from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
 from app.rag.answering import (
@@ -174,6 +174,9 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
 
 
 def refuse(state: WorkflowState) -> dict[str, Any]:
+    """Réponse sans recherche : présentation de l'assistant ou demande hors périmètre."""
+    if state["intent"] == Intent.ABOUT.value:
+        return {"answer": RagAnswer(status=AnswerStatus.ANSWERED, answer=ABOUT_MESSAGE)}
     answer = RagAnswer(status=AnswerStatus.ABSTAINED, answer=OUT_OF_SCOPE_MESSAGE, reason="out_of_scope")
     return {"answer": answer}
 
@@ -337,7 +340,7 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 
 
 def after_supervise(state: WorkflowState) -> str:
-    return {Intent.OUT_OF_SCOPE: "refuse", Intent.ANALYSIS: "analyze"}.get(Intent(state["intent"]), "retrieve")
+    return {Intent.OUT_OF_SCOPE: "refuse", Intent.ABOUT: "refuse", Intent.ANALYSIS: "analyze"}.get(Intent(state["intent"]), "retrieve")
 
 
 def after_analyze(state: WorkflowState) -> str:

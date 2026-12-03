@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, SCHEMA as SUPERVISOR_SCHEMA, Intent, classify
+from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, SCHEMA as SUPERVISOR_SCHEMA, Intent, classify, is_about_assistant
 from app.agents.verification_agent import Verdict, review
 from app.agents.workflow import AssistantWorkflow, build_graph
 from app.core.permissions import Actor, PermissionDenied
@@ -368,3 +368,13 @@ def test_decision_cannot_be_injected_under_another_identity() -> None:
     with pytest.raises(PermissionDenied, match="autre utilisateur"):
         flow.graph.invoke(Command(resume=forged), flow._config(thread), context=flow._context(VALIDATOR))
     assert reports.decisions == []
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [("tu me sert à quoi", True), ("Bonjour, à quoi sers-tu ?", True), ("Que peux-tu faire ?", True),
+     ("bonjour", True), ("Qui es-tu ?", True), ("À quoi sert la procédure d'achats ?", False),
+     ("Bonjour, quel est le solde de trésorerie ?", False), ("Que peut faire un acheteur ?", False), ("", False)],
+)
+def test_questions_about_the_assistant_are_recognized_without_the_model(request_text: str, expected: bool) -> None:
+    assert is_about_assistant(request_text) is expected

@@ -8,10 +8,12 @@ En cas de panne du modèle, la demande suit le circuit documentaire : c'est le p
 puisqu'il ne fait que lire des documents autorisés et sait s'abstenir.
 """
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 
 from app.rag.llm import ChatModel, LLMError
+from app.tools.calculation_tools import fold
 
 
 class Intent(StrEnum):
@@ -19,6 +21,7 @@ class Intent(StrEnum):
     REPORT = "rapport"
     ANALYSIS = "analyse"
     OUT_OF_SCOPE = "hors_perimetre"
+    ABOUT = "presentation"  # reconnue par le code, jamais proposée au modèle
 
 
 SUPERVISOR_PROMPT = """Tu es le superviseur d'AfriScope Intelligence, assistant documentaire \
@@ -48,7 +51,7 @@ figurer dans les documents.
 
 SCHEMA = {
     "type": "object",
-    "properties": {"intention": {"enum": [i.value for i in Intent]}},
+    "properties": {"intention": {"enum": [i.value for i in Intent if i is not Intent.ABOUT]}},
     "required": ["intention"],
 }
 
@@ -59,15 +62,42 @@ OUT_OF_SCOPE_MESSAGE = (
 )
 
 
+ABOUT_MESSAGE = (
+    "Je réponds aux questions sur les documents de votre entreprise, en citant la source de chaque "
+    "information. Je peux aussi :\n"
+    "- comparer le budget et le réalisé ;\n"
+    "- rédiger une note ou une synthèse, soumise à la validation d'une personne habilitée.\n"
+    "Je ne consulte que les documents auxquels votre compte a accès, et je n'exécute aucune action."
+)
+
+# Salutation ou question sur l'assistant lui-même, et rien d'autre dans la demande.
+_ABOUT = re.compile(
+    r"(?:(?:bonjour|bonsoir|salut|hello|coucou)[\s,.!]*)?"
+    r"(?:(?:tu|vous) (?:me |nous )?(?:ser[st]|servez) a quoi"
+    r"|a quoi (?:est-ce que )?(?:(?:tu|vous) )?(?:me |nous )?(?:ser[st]|servez)(?:[- ](?:tu|vous))?"
+    r"|(?:que|qu'est-ce que) (?:(?:tu|vous) )?(?:sais|peux|savez|pouvez)(?:[- ](?:tu|vous))? faire(?: pour (?:moi|nous))?"
+    r"|(?:tu|vous) (?:sais|peux|savez|pouvez) faire quoi"
+    r"|qui (?:es|etes)[- ](?:tu|vous)|(?:tu es|t'es|vous etes) qui"
+    r"|comment (?:ca marche|(?:tu|vous) fonctionne[sz]?)"
+    r"|aide(?:[- ]moi)?)?[\s.!?]*"
+)
+
+
+def is_about_assistant(request: str) -> bool:
+    return bool(request.strip()) and _ABOUT.fullmatch(fold(request)) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class Routing:
     intent: Intent
-    source: str  # "model" ou "fallback"
+    source: str  # "model", "rule" ou "fallback"
     duration_s: float = 0.0
     error: str | None = None
 
 
 def classify(model: ChatModel, request: str, *, max_tokens: int = 30) -> Routing:
+    if is_about_assistant(request):
+        return Routing(Intent.ABOUT, "rule")
     try:
         result = model.generate_json(SUPERVISOR_PROMPT, f"Demande : {request}", SCHEMA, max_tokens=max_tokens)
     except LLMError as exc:
