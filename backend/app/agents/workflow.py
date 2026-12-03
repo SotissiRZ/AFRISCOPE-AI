@@ -66,8 +66,8 @@ REPORT_DENIED_NOTICE = (
 )
 
 ANALYSIS_DENIED_NOTICE = (
-    "Vous n'avez pas la permission de lancer une analyse budgétaire : voici une réponse "
-    "fondée sur les documents auxquels vous avez accès."
+    "Vous n'avez pas la permission de lancer une analyse budgétaire : la recherche "
+    "porte sur les documents auxquels vous avez accès."
 )
 
 # Types autorisés à la relecture d'un point de sauvegarde. Liste fermée : restaurer une
