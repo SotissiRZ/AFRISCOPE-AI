@@ -239,6 +239,23 @@ class Document(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+class DataSource(Base):
+    """Base de données de l'entreprise, lue par l'administrateur pour créer des documents."""
+
+    __tablename__ = "data_sources"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    organization_id: Mapped[uuid.UUID] = _org_fk()
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    host: Mapped[str] = mapped_column(String(200), nullable=False)
+    port: Mapped[int | None] = mapped_column(Integer)
+    database: Mapped[str] = mapped_column(String(128), nullable=False)
+    username: Mapped[str] = mapped_column(String(128), nullable=False)
+    encrypted_password: Mapped[str] = mapped_column(Text, nullable=False)  # voir core/secrets.py
+    tables: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, server_default="{}")  # table -> document
+    created_at: Mapped[datetime] = _created_at()
+
+
 class DocumentChunk(Base):
     """Passage indexé. `department_id` et `classification` sont recopiés depuis le
     document pour filtrer les recherches sans jointure ; ils doivent être mis à jour

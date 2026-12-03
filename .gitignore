@@ -28,6 +28,7 @@ storage/
 Thumbs.db
 .DS_Store
 data/reports/*
+data/secret.key
 
 # Interface web
 node_modules/

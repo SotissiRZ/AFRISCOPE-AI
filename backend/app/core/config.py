@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     # Ingestion. Fichiers stockés sous storage_dir/<organisation>/<document>.<ext>.
     storage_dir: Path = REPO_ROOT / "data" / "raw"
     reports_dir: Path = REPO_ROOT / "data" / "reports"  # rapports validés : <organisation>/<rapport>.md
+    secret_key_file: Path = REPO_ROOT / "data" / "secret.key"  # créé au premier usage
     frontend_dir: Path = REPO_ROOT / "frontend" / "out"  # interface web, générée par « npm run build »
     max_upload_mb: int = Field(default=50, gt=0)
     max_pdf_pages: int = Field(default=1000, gt=0)
