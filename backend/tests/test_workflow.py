@@ -71,6 +71,9 @@ def test_graph_declares_the_expected_transitions() -> None:
         ("generate", "verify"),
         ("verify", "generate"),
         ("verify", "finalize"),
+        ("verify", "write_report_draft"),
+        ("write_report_draft", "request_validation"),
+        ("request_validation", "finalize"),
         ("finalize", "__end__"),
     }
 
@@ -215,4 +218,150 @@ def test_classify_rejects_unknown_intent() -> None:
 
 
 def test_supervisor_output_is_a_closed_list() -> None:
-    assert SUPERVISOR_SCHEMA["properties"]["intention"]["enum"] == ["question", "hors_perimetre"]
+    assert SUPERVISOR_SCHEMA["properties"]["intention"]["enum"] == ["question", "rapport", "hors_perimetre"]
+
+
+# --- Rapport et validation humaine ------------------------------------------------------------
+
+import uuid as _uuid  # noqa: E402
+
+from app.agents.workflow import REPORT_DENIED_NOTICE, ValidationNotFound  # noqa: E402
+from app.core.permissions import Permission  # noqa: E402
+
+MANAGER = Actor(
+    user_id=_uuid.uuid4(),
+    organization_id=ACTOR.organization_id,
+    permissions=frozenset(
+        {Permission.DOCUMENTS_READ.value, Permission.CHAT_USE.value,
+         Permission.REPORTS_CREATE.value, Permission.REPORTS_VALIDATE.value}
+    ),
+)
+VALIDATOR = Actor(user_id=_uuid.uuid4(), organization_id=ACTOR.organization_id, permissions=MANAGER.permissions)
+
+
+class FakeReports:
+    """Mêmes règles que ReportService, sans base de données."""
+
+    def __init__(self) -> None:
+        self.decisions: list[dict] = []
+
+    def check_validator(self, validator, organization_id, draft) -> None:
+        if Permission.REPORTS_VALIDATE.value not in validator.permissions:
+            raise PermissionDenied("Permission requise : reports:validate.")
+        if validator.organization_id != organization_id:
+            raise PermissionDenied("Rapport introuvable.")
+
+    def record_decision(self, *, organization_id, requested_by, validator, draft, approved, comment=None):
+        from types import SimpleNamespace
+
+        from app.database.models import ReportStatus
+
+        self.check_validator(validator, organization_id, draft)
+        self.decisions.append({"requested_by": requested_by, "validator": validator.user_id,
+                               "approved": approved, "comment": comment, "title": draft.title})
+        status = ReportStatus.VALIDATED if approved else ReportStatus.REJECTED
+        return SimpleNamespace(id=_uuid.uuid4(), status=status, storage_path="org/r.md" if approved else None)
+
+
+def report_workflow(model, reports=None) -> AssistantWorkflow:
+    tools = ToolRegistry([SearchDocumentsTool(KeywordRetriever({}, default=[VERY_RELEVANT]))])
+    return AssistantWorkflow(tools, model, reports=reports if reports is not None else FakeReports())
+
+
+def test_report_request_pauses_for_human_validation() -> None:
+    reports = FakeReports()
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"), reports)
+    draft = flow.answer(MANAGER, "Rédige une note sur le chiffre d'affaires")
+    assert draft.status is AnswerStatus.AWAITING_VALIDATION
+    assert draft.report["title"] == "Le chiffre d'affaires"
+    assert draft.report["markdown"].startswith("# Le chiffre d'affaires")
+    assert reports.decisions == []  # rien n'est enregistré avant la décision
+    assert steps(draft)[-1] == "report_draft"
+
+
+def test_approval_by_an_authorized_validator_records_the_report() -> None:
+    reports = FakeReports()
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"), reports)
+    pending = flow.answer(MANAGER, "Rédige une note sur le chiffre d'affaires")
+    thread = pending.report["thread_id"]
+
+    final = flow.resume(VALIDATOR, thread, approve=True, comment="Conforme.")
+
+    assert final.status is AnswerStatus.ANSWERED
+    assert final.report["status"] == "validated" and final.report["validated_by"] == str(VALIDATOR.user_id)
+    assert reports.decisions == [{"requested_by": MANAGER.user_id, "validator": VALIDATOR.user_id,
+                                  "approved": True, "comment": "Conforme.", "title": "Le chiffre d'affaires"}]
+    assert steps(final)[-2:] == ["human_validation", "verification"]
+    with pytest.raises(ValidationNotFound):  # une seule décision par rapport
+        flow.resume(VALIDATOR, thread, approve=False)
+
+
+def test_rejection_is_recorded_too() -> None:
+    reports = FakeReports()
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"), reports)
+    thread = flow.answer(MANAGER, "Rédige une note sur le CA").report["thread_id"]
+    final = flow.resume(VALIDATOR, thread, approve=False, comment="Sources insuffisantes.")
+    assert final.report["status"] == "rejected" and final.report["storage_path"] is None
+    assert reports.decisions[0]["approved"] is False
+
+
+def test_unauthorized_validator_changes_nothing() -> None:
+    reports = FakeReports()
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"), reports)
+    thread = flow.answer(MANAGER, "Rédige une note sur le CA").report["thread_id"]
+
+    with pytest.raises(PermissionDenied):
+        flow.resume(ACTOR, thread, approve=True)  # ACTOR n'a pas reports:validate
+    assert reports.decisions == []
+    # Le rapport reste en attente ; la décision refusée n'a pas été mémorisée.
+    assert flow.pending_draft(VALIDATOR, thread).title == "Le CA"
+    flow.resume(VALIDATOR, thread, approve=False, comment="Non.")
+    assert reports.decisions[0]["validator"] == VALIDATOR.user_id
+    assert reports.decisions[0]["approved"] is False
+
+
+def test_invalid_decision_payload_is_refused() -> None:
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"))
+    thread = flow.answer(MANAGER, "Rédige une note sur le CA").report["thread_id"]
+    with pytest.raises(ValueError):
+        flow.resume(VALIDATOR, thread, approve=True, comment="x" * 2001)
+    assert flow.pending_draft(VALIDATOR, thread)  # toujours en attente
+
+
+def test_report_request_without_permission_gets_a_simple_answer() -> None:
+    model = AnswerModel(model_output(), intent="rapport")
+    answer = report_workflow(model).answer(ACTOR, "Rédige une note sur le CA")
+    assert answer.status is AnswerStatus.ANSWERED and answer.report is None
+    assert answer.warnings[0] == REPORT_DENIED_NOTICE
+    assert answer.trace[0]["downgraded"] == "permission"
+
+
+def test_no_report_is_drafted_from_an_abstention() -> None:
+    model = AnswerModel(ABSTAINED, ABSTAINED, intent="rapport")
+    answer = report_workflow(model).answer(MANAGER, "Rédige une note sur l'effectif")
+    assert answer.status is AnswerStatus.ABSTAINED and answer.report is None
+    assert "report_draft" not in steps(answer)
+
+
+def test_unknown_thread_is_reported() -> None:
+    with pytest.raises(ValidationNotFound):
+        report_workflow(AnswerModel()).resume(VALIDATOR, "inconnu", approve=True)
+
+
+def test_draft_is_not_shown_to_an_unauthorized_user() -> None:
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"))
+    thread = flow.answer(MANAGER, "Rédige une note sur le CA").report["thread_id"]
+    with pytest.raises(PermissionDenied):
+        flow.pending_draft(ACTOR, thread)
+
+
+def test_decision_cannot_be_injected_under_another_identity() -> None:
+    from langgraph.types import Command
+
+    reports = FakeReports()
+    flow = report_workflow(AnswerModel(model_output(), intent="rapport"), reports)
+    thread = flow.answer(MANAGER, "Rédige une note sur le CA").report["thread_id"]
+    forged = {"approve": True, "comment": None, "validator_id": str(_uuid.uuid4())}
+    with pytest.raises(PermissionDenied, match="autre utilisateur"):
+        flow.graph.invoke(Command(resume=forged), flow._config(thread), context=flow._context(VALIDATOR))
+    assert reports.decisions == []

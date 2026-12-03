@@ -1,15 +1,22 @@
 """Workflow orchestré avec LangGraph (cahier des charges 6.3, phase 5).
 
-    START ─► supervise ─┬─(hors périmètre)─────────────────────────► refuse ─┐
-                        └─► retrieve ─┬─(sous le seuil)─────────► abstain ──┤
-                                      ├─(erreur d'outil)────────────────────┤
-                                      └─► generate ─► verify ─┬─(accepter)──┴─► finalize ─► END
-                                             ▲                 │
-                                             └─(relancer, une fois)
+    START ─► supervise ─┬─(hors périmètre)──────────────────────────► refuse ─┐
+                        └─► retrieve ─┬─(sous le seuil)──────────► abstain ──┤
+                                      ├─(erreur d'outil)─────────────────────┤
+                                      └─► generate ─► verify ─┬─(accepter)───┤
+                                             ▲                 │              │
+                                             └─(relancer, une fois)           │
+                                                               │              │
+                         (rapport demandé et réponse obtenue)  ▼              │
+                         write_report_draft ─► request_validation ────────────┴─► finalize ─► END
+                                               (pause, contrôle des droits du validateur,
+                                                enregistrement de sa décision)
 
-État (`WorkflowState`) : données de la requête, sérialisables, sans identité ni secret.
+État (`WorkflowState`) : données de la requête, sérialisables, sans secret. L'identité
+s'y réduit aux identifiants de l'organisation et du demandeur.
 Contexte (`WorkflowContext`) : identité vérifiée et services, fournis à chaque exécution
-et jamais enregistrés avec l'état.
+et jamais enregistrés avec l'état. Après la pause, c'est le contexte du VALIDATEUR qui
+est fourni : ses droits sont contrôlés au moment où il décide.
 """
 
 import operator
@@ -17,16 +24,21 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Annotated, Any, TypedDict
+from datetime import UTC, datetime
+from typing import Annotated, Any, Protocol, TypedDict
 
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
+from langgraph.types import Command, interrupt
 
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
+from app.agents.reporting_agent import ReportDraft, draft_report
 from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, Intent, classify
 from app.agents.verification_agent import Verdict, review
-from app.core.permissions import Actor, PermissionDenied
+from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
 from app.rag.answering import (
     ABSTENTION_MESSAGE,
     AnswerStatus,
@@ -43,11 +55,51 @@ from app.tools.registry import ToolRegistry, ToolStatus
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
-RECURSION_LIMIT = 12  # garde-fou de LangGraph : nombre maximal d'étapes par exécution
+RECURSION_LIMIT = 16  # garde-fou de LangGraph : nombre maximal d'étapes par exécution
+MAX_COMMENT_CHARS = 2000
+
+REPORT_DENIED_NOTICE = (
+    "Vous n'avez pas la permission de créer un rapport : voici une réponse simple à votre demande."
+)
+
+# Types autorisés à la relecture d'un point de sauvegarde. Liste fermée : restaurer une
+# classe arbitraire depuis un état enregistré permettrait d'exécuter du code.
+CHECKPOINT_TYPES = [
+    ("app.rag.answering", "RagAnswer"),
+    ("app.rag.answering", "AnswerStatus"),
+    ("app.rag.answering", "Statement"),
+    ("app.rag.answering", "Citation"),
+    ("app.rag.retrieval", "RetrievedPassage"),
+    ("app.database.models", "Classification"),
+    ("app.agents.reporting_agent", "ReportDraft"),
+]
+
+
+def make_checkpointer() -> InMemorySaver:
+    """Points de sauvegarde en mémoire : une validation doit avoir lieu dans le même
+    processus. Un stockage durable (PostgreSQL) viendra avec l'API (phase 7)."""
+    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES))
+
+
+class ReportStore(Protocol):
+    def check_validator(self, validator: Actor, organization_id: uuid.UUID, draft: ReportDraft) -> None: ...
+
+    def record_decision(
+        self,
+        *,
+        organization_id: uuid.UUID,
+        requested_by: uuid.UUID,
+        validator: Actor,
+        draft: ReportDraft,
+        approved: bool,
+        comment: str | None = None,
+    ) -> Any: ...
 
 
 class WorkflowState(TypedDict, total=False):
     request_id: str
+    organization_id: str
+    requested_by: str
     question: str
     intent: str
     passages: list[RetrievedPassage]
@@ -55,6 +107,9 @@ class WorkflowState(TypedDict, total=False):
     answer: RagAnswer
     attempts: int
     verdict: str
+    report_draft: ReportDraft
+    report: dict[str, Any]
+    notices: Annotated[list[str], operator.add]
     timings: Annotated[dict[str, float], lambda a, b: {**a, **b}]
     trace: Annotated[list[dict[str, Any]], operator.add]
 
@@ -64,6 +119,7 @@ class WorkflowContext:
     actor: Actor
     tools: ToolRegistry
     model: ChatModel
+    reports: ReportStore | None = None
     min_similarity: float = 0.80
     retry_similarity: float = 0.83
     max_generation_attempts: int = 2
@@ -81,15 +137,28 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
     if not ctx.use_supervisor:
         return {"intent": Intent.QUESTION.value, "trace": [{"step": "supervision", "intent": "question", "source": "disabled"}]}
     routing = classify(ctx.model, state["question"])
-    step = {
+    intent, notices = routing.intent, []
+    step: dict[str, Any] = {
         "step": "supervision",
-        "intent": routing.intent.value,
+        "intent": intent.value,
         "source": routing.source,
         "duration_s": round(routing.duration_s, 3),
     }
     if routing.error:
         step["error"] = routing.error
-    return {"intent": routing.intent.value, "timings": {"supervision_s": routing.duration_s}, "trace": [step]}
+    if intent is Intent.REPORT:
+        # Droits vérifiés par le code : sans eux, la demande reçoit une réponse simple.
+        if ctx.reports is None:
+            intent, step["downgraded"] = Intent.QUESTION, "reports_unavailable"
+        elif not has_permission(ctx.actor.permissions, Permission.REPORTS_CREATE):
+            intent, step["downgraded"] = Intent.QUESTION, "permission"
+            notices.append(REPORT_DENIED_NOTICE)
+    return {
+        "intent": intent.value,
+        "notices": notices,
+        "timings": {"supervision_s": routing.duration_s},
+        "trace": [step],
+    }
 
 
 def refuse(state: WorkflowState) -> dict[str, Any]:
@@ -171,11 +240,70 @@ def verify(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
     return {"verdict": result.verdict.value, "trace": [step]}
 
 
+def write_report_draft(state: WorkflowState) -> dict[str, Any]:
+    draft = draft_report(state["question"], state["answer"], generated_at=datetime.now(UTC))
+    step = {
+        "step": "report_draft",
+        "title": draft.title,
+        "citations": len(draft.citations),
+        "unverified_facts": draft.unverified_facts,
+    }
+    return {"report_draft": draft, "trace": [step]}
+
+
+def _decision(value: Any) -> tuple[bool, str | None]:
+    if not isinstance(value, dict) or not isinstance(value.get("approve"), bool):
+        raise ValueError("Décision attendue : {'approve': bool, 'comment': str | None}.")
+    comment = value.get("comment")
+    if comment is not None and (not isinstance(comment, str) or len(comment) > MAX_COMMENT_CHARS):
+        raise ValueError(f"Commentaire invalide ou de plus de {MAX_COMMENT_CHARS} caractères.")
+    return value["approve"], comment
+
+
+def request_validation(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    """Pause du graphe jusqu'à la décision d'un humain habilité.
+
+    À la reprise, ce nœud est rejoué : `interrupt` renvoie alors la décision.
+
+    Attention : LangGraph conserve une valeur de reprise même si ce nœud échoue ensuite.
+    Une décision refusée ne doit donc jamais lui parvenir : `AssistantWorkflow.resume`
+    contrôle les droits et la décision AVANT de reprendre le graphe. Ici, la décision
+    doit en plus porter l'identifiant de la personne qui reprend le graphe.
+    """
+    draft = state["report_draft"]
+    value = interrupt({"type": "report_validation", **draft.preview()})
+    approved, comment = _decision(value)
+    ctx = runtime.context
+    if value.get("validator_id") != str(ctx.actor.user_id):
+        raise PermissionDenied("Décision émise par un autre utilisateur que le validateur.")
+    assert ctx.reports is not None  # garanti par le superviseur
+    ctx.reports.check_validator(ctx.actor, uuid.UUID(state["organization_id"]), draft)
+    report = ctx.reports.record_decision(
+        organization_id=uuid.UUID(state["organization_id"]),
+        requested_by=uuid.UUID(state["requested_by"]),
+        validator=ctx.actor,
+        draft=draft,
+        approved=approved,
+        comment=comment,
+    )
+    summary = {
+        "id": str(report.id),
+        "title": draft.title,
+        "status": report.status.value,
+        "storage_path": report.storage_path,
+        "validated_by": str(ctx.actor.user_id),
+    }
+    step = {"step": "human_validation", "approved": approved, "report_id": summary["id"], "validated_by": summary["validated_by"]}
+    return {"report": summary, "trace": [step]}
+
+
 def finalize(state: WorkflowState) -> dict[str, Any]:
     answer = state["answer"]
-    passages = state.get("passages", [])
-    answer.passages = passages
+    answer.passages = state.get("passages", [])
     answer.timings = dict(state.get("timings", {}))
+    answer.warnings = list(state.get("notices", [])) + answer.warnings
+    if "report" in state:
+        answer.report = state["report"]
     # Étape « verification » de la phase 3 : statut final, citations, faits non vérifiés.
     verification = [s for s in outcome_steps(answer) if s["step"] == "verification"]
     return {"answer": answer, "trace": verification}
@@ -185,7 +313,7 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 
 
 def after_supervise(state: WorkflowState) -> str:
-    return "retrieve" if state["intent"] == Intent.QUESTION else "refuse"
+    return "refuse" if state["intent"] == Intent.OUT_OF_SCOPE else "retrieve"
 
 
 def after_retrieve(state: WorkflowState, runtime: Ctx) -> str:
@@ -197,7 +325,12 @@ def after_retrieve(state: WorkflowState, runtime: Ctx) -> str:
 
 
 def after_verify(state: WorkflowState) -> str:
-    return "generate" if state["verdict"] == Verdict.RETRY else "finalize"
+    if state["verdict"] == Verdict.RETRY:
+        return "generate"
+    # Un rapport n'est rédigé qu'à partir d'une réponse effective : jamais d'une abstention.
+    if state["intent"] == Intent.REPORT and state["answer"].status is AnswerStatus.ANSWERED:
+        return "write_report_draft"
+    return "finalize"
 
 
 def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
@@ -208,6 +341,8 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph.add_node("abstain", abstain)
     graph.add_node("generate", generate)
     graph.add_node("verify", verify)
+    graph.add_node("write_report_draft", write_report_draft)
+    graph.add_node("request_validation", request_validation)
     graph.add_node("finalize", finalize)
     graph.add_edge(START, "supervise")
     graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse"])
@@ -215,7 +350,9 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph.add_conditional_edges("retrieve", after_retrieve, ["abstain", "generate", "finalize"])
     graph.add_edge("abstain", "finalize")
     graph.add_edge("generate", "verify")
-    graph.add_conditional_edges("verify", after_verify, ["generate", "finalize"])
+    graph.add_conditional_edges("verify", after_verify, ["generate", "write_report_draft", "finalize"])
+    graph.add_edge("write_report_draft", "request_validation")
+    graph.add_edge("request_validation", "finalize")
     graph.add_edge("finalize", END)
     return graph.compile(checkpointer=checkpointer)
 
@@ -223,8 +360,12 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
 # --- Point d'entrée -------------------------------------------------------------------------
 
 
+class ValidationNotFound(Exception):
+    """Aucun rapport en attente de validation pour cet identifiant."""
+
+
 class AssistantWorkflow:
-    """Même interface que `RagPipeline` : utilisable tel quel par `ChatService`."""
+    """Même interface que `RagPipeline` (`answer`), plus la reprise après validation."""
 
     name = "assistant_workflow"
 
@@ -233,6 +374,7 @@ class AssistantWorkflow:
         tools: ToolRegistry,
         model: ChatModel,
         *,
+        reports: ReportStore | None = None,
         min_similarity: float = 0.80,
         retry_similarity: float = 0.83,
         max_generation_attempts: int = 2,
@@ -242,32 +384,81 @@ class AssistantWorkflow:
             raise ValueError("Il faut au moins une tentative de génération.")
         self.tools = tools
         self.model = model
+        self.reports = reports
         self.min_similarity = min_similarity
         self.retry_similarity = retry_similarity
         self.max_generation_attempts = max_generation_attempts
         self.use_supervisor = use_supervisor
-        self.graph = build_graph()
+        self.graph = build_graph(make_checkpointer())
 
-    def answer(self, actor: Actor, question: str) -> RagAnswer:
-        start = time.perf_counter()
-        context = WorkflowContext(
+    def _context(self, actor: Actor) -> WorkflowContext:
+        return WorkflowContext(
             actor=actor,
             tools=self.tools,
             model=self.model,
+            reports=self.reports,
             min_similarity=self.min_similarity,
             retry_similarity=self.retry_similarity,
             max_generation_attempts=self.max_generation_attempts,
             use_supervisor=self.use_supervisor,
         )
+
+    @staticmethod
+    def _config(thread_id: str) -> dict[str, Any]:
+        return {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
+
+    def answer(self, actor: Actor, question: str) -> RagAnswer:
+        start = time.perf_counter()
+        thread_id = str(uuid.uuid4())
         initial: WorkflowState = {
-            "request_id": str(uuid.uuid4()),
+            "request_id": thread_id,
+            "organization_id": str(actor.organization_id),
+            "requested_by": str(actor.user_id),
             "question": question.strip(),
             "attempts": 0,
+            "notices": [],
             "timings": {},
             "trace": [],
         }
-        state = self.graph.invoke(initial, {"recursion_limit": RECURSION_LIMIT}, context=context)
+        state = self.graph.invoke(initial, self._config(thread_id), context=self._context(actor))
+        return self._result(state, thread_id, start)
+
+    def _pending(self, thread_id: str) -> dict[str, Any]:
+        snapshot = self.graph.get_state(self._config(thread_id))
+        if snapshot.next != ("request_validation",):
+            raise ValidationNotFound("Aucun rapport en attente pour cet identifiant.")
+        return snapshot.values
+
+    def pending_draft(self, validator: Actor, thread_id: str) -> ReportDraft:
+        """Brouillon en attente, montré seulement à un validateur habilité qui voit ses sources."""
+        values = self._pending(thread_id)
+        if self.reports is None:
+            raise ValidationNotFound("Aucun rapport en attente pour cet identifiant.")
+        draft: ReportDraft = values["report_draft"]
+        self.reports.check_validator(validator, uuid.UUID(values["organization_id"]), draft)
+        return draft
+
+    def resume(self, validator: Actor, thread_id: str, *, approve: bool, comment: str | None = None) -> RagAnswer:
+        """Reprend le graphe avec la décision de `validator`.
+
+        Tous les contrôles ont lieu AVANT la reprise : une décision refusée n'est jamais
+        transmise au graphe, qui la conserverait (voir `request_validation`).
+        """
+        decision = {"approve": approve, "comment": comment, "validator_id": str(validator.user_id)}
+        _decision(decision)  # forme et longueur du commentaire
+        self.pending_draft(validator, thread_id)  # existence, droits, accès aux sources
+        start = time.perf_counter()
+        state = self.graph.invoke(Command(resume=decision), self._config(thread_id), context=self._context(validator))
+        return self._result(state, thread_id, start)
+
+    def _result(self, state: dict[str, Any], thread_id: str, start: float) -> RagAnswer:
         answer: RagAnswer = state["answer"]
-        answer.timings["workflow_s"] = time.perf_counter() - start
         answer.trace = state["trace"]
+        if state.get("__interrupt__"):
+            draft: ReportDraft = state["report_draft"]
+            answer.status = AnswerStatus.AWAITING_VALIDATION
+            answer.report = {"thread_id": thread_id, **draft.preview()}
+            answer.passages = state.get("passages", [])
+            answer.timings = dict(state.get("timings", {}))
+        answer.timings["workflow_s"] = time.perf_counter() - start
         return answer
