@@ -7,9 +7,9 @@ from decimal import Decimal
 
 import pytest
 
-from app.agents.sales_agent import analyze_sales, find_period, is_sales_request
+from app.agents.sales_agent import REPORT_NEEDS_ANALYSIS_MESSAGE, analyze_sales, find_period, is_sales_request
 from app.agents.workflow import REPORT_DENIED_NOTICE, AssistantWorkflow
-from app.core.permissions import Permission, PermissionDenied, RoleName
+from app.core.permissions import DEFAULT_ROLE_PERMISSIONS, Permission, PermissionDenied, RoleName
 from app.database.models import Classification, ProcessingStatus
 from app.rag.answering import AnswerStatus
 from app.services.storage import LocalFileStorage
@@ -243,3 +243,16 @@ def test_sales_report_without_permission_becomes_an_answer() -> None:
     workflow = AssistantWorkflow(ToolRegistry([ReadSalesTool(Reader(found))]), NoModel(), reports=FakeReports())
     answer = workflow.answer(ANALYST, "Rédige un rapport sur les ventes de novembre")
     assert answer.status is AnswerStatus.ANSWERED and answer.report is None and answer.warnings[0] == REPORT_DENIED_NOTICE
+
+
+def test_sales_report_is_refused_at_once_without_the_analysis_right() -> None:
+    admin = dataclasses.replace(ANALYST, permissions=DEFAULT_ROLE_PERMISSIONS[RoleName.ORGANIZATION_ADMIN])
+    workflow = AssistantWorkflow(ToolRegistry([ReadSalesTool(Reader(None))]), NoModel(), reports=FakeReports())
+    answer = workflow.answer(admin, "Rédige un rapport sur les ventes de novembre")
+    assert answer.status is AnswerStatus.ABSTAINED and answer.answer == REPORT_NEEDS_ANALYSIS_MESSAGE and not answer.warnings
+
+
+def test_sales_question_without_the_analysis_right_searches_the_documents() -> None:
+    admin = dataclasses.replace(ANALYST, permissions=DEFAULT_ROLE_PERMISSIONS[RoleName.ORGANIZATION_ADMIN])
+    result = analyze_sales(ToolRegistry([ReadSalesTool(Reader(None))]), admin, "Quelles sont les ventes de novembre ?")
+    assert result.answer is None and result.step["status"] == "denied"

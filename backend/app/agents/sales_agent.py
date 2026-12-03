@@ -14,7 +14,7 @@ from typing import Any
 from app.core.permissions import Actor
 from app.rag.answering import AnswerStatus, Citation, RagAnswer, Statement, Table
 from app.tools.calculation_tools import fold, format_number
-from app.tools.registry import ToolRegistry
+from app.tools.registry import ToolRegistry, ToolStatus
 from app.tools.sales_tools import (
     GROUPS,
     Months,
@@ -51,9 +51,15 @@ _ELSEWHERE = re.compile(
 )
 
 
+REPORT_NEEDS_ANALYSIS_MESSAGE = (
+    "Votre compte n'a pas le droit d'analyser les ventes : je ne peux pas préparer ce rapport. "
+    "Il faut un compte « Direction générale » ou « Responsable de département »."
+)
+
+
 @dataclass(slots=True)
 class SalesAnalysis:
-    answer: RagAnswer
+    answer: RagAnswer | None  # None : droit d'analyse manquant, la recherche documentaire prend le relais
     step: dict[str, Any]
 
 
@@ -69,6 +75,11 @@ def analyze_sales(tools: ToolRegistry, actor: Actor, question: str, *, report: b
     if not is_sales_request(question, report=report):
         return None
     call = tools.call(actor, ReadSalesTool.name, {})
+    if call.status is ToolStatus.DENIED:
+        step = {"step": "tool", "tool": call.tool, "arguments": call.arguments, "status": call.status.value,
+                "duration_s": round(call.duration_s, 3), "error": call.error}
+        denied = RagAnswer(status=AnswerStatus.ABSTAINED, answer=REPORT_NEEDS_ANALYSIS_MESSAGE, reason="permission")
+        return SalesAnalysis(denied if report else None, step)
     if not call.ok or not call.output:
         return None
     tables: list[SalesTable] = call.output

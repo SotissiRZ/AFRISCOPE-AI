@@ -72,6 +72,11 @@ ANALYSIS_DENIED_NOTICE = (
     "porte sur les documents auxquels vous avez accès."
 )
 
+SALES_DENIED_NOTICE = (
+    "Vous n'avez pas la permission d'analyser les ventes : la recherche "
+    "porte sur les documents auxquels vous avez accès."
+)
+
 # Types autorisés à la relecture d'un point de sauvegarde. Liste fermée : restaurer une
 # classe arbitraire depuis un état enregistré permettrait d'exécuter du code.
 CHECKPOINT_TYPES = [
@@ -153,11 +158,13 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
         return {"intent": Intent.QUESTION.value, "trace": [{"step": "supervision", "intent": "question", "source": "disabled"}]}
     subject = report_subject(state["question"])
     sales = analyze_sales(ctx.tools, ctx.actor, subject or state["question"], report=subject is not None)
-    if sales:
+    if sales and sales.answer:
         routing = Routing(Intent.ANALYSIS if subject is None else Intent.REPORT, "rule")
     else:
         routing = classify(ctx.model, state["question"])
     intent, notices = routing.intent, []
+    if sales and sales.answer is None:
+        notices.append(SALES_DENIED_NOTICE)
     step: dict[str, Any] = {
         "step": "supervision",
         "intent": intent.value,
@@ -172,14 +179,19 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
             intent, step["downgraded"] = Intent.QUESTION, "reports_unavailable"
         elif not has_permission(ctx.actor.permissions, Permission.REPORTS_CREATE):
             intent, step["downgraded"] = Intent.QUESTION, "permission"
-            notices.append(REPORT_DENIED_NOTICE)
+            if not (sales and sales.answer and sales.answer.status is AnswerStatus.ABSTAINED):  # le refus dit déjà tout
+                notices.append(REPORT_DENIED_NOTICE)
     update = {
         "intent": intent.value,
         "notices": notices,
         "timings": {"supervision_s": routing.duration_s},
         "trace": [step],
     }
-    return update | {"answer": sales.answer, "trace": [step, sales.step]} if sales else update
+    if sales:
+        update["trace"] = [step, sales.step]
+        if sales.answer:
+            update["answer"] = sales.answer
+    return update
 
 
 def refuse(state: WorkflowState) -> dict[str, Any]:
