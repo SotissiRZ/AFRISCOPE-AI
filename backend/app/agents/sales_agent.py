@@ -74,8 +74,8 @@ def analyze_sales(tools: ToolRegistry, actor: Actor, question: str) -> SalesAnal
     period = find_period(question, sales)
     if period is None:
         return None
-    step = {"step": "tool", "tool": call.tool, "status": call.status.value, "duration_s": round(call.duration_s, 3),
-            "period": [period.start.isoformat(), period.end.isoformat()]}
+    step = {"step": "tool", "tool": call.tool, "arguments": call.arguments, "status": call.status.value,
+            "duration_s": round(call.duration_s, 3), "period": [period.start.isoformat(), period.end.isoformat()]}
     first, last = sales.first.replace(day=1), sales.last.replace(day=1)
     if period.end < first or period.start > last:
         answer = RagAnswer(
@@ -157,7 +157,8 @@ def month_name(month: date) -> str:
 def period_name(period: Period) -> str:
     if period.length == 1:
         return month_name(period.start)
-    return f"{month_name(period.start)} à {month_name(period.end)}"
+    start = MONTHS[period.start.month - 1] if period.start.year == period.end.year else month_name(period.start)
+    return f"{start} à {month_name(period.end)}"
 
 
 # --- Rédaction ------------------------------------------------------------------------------
@@ -179,6 +180,17 @@ def _mentioned(question: str, sales: Sales) -> tuple[str, Months] | None:
     return max(found, key=lambda item: len(item[0]), default=None)
 
 
+def _changes(sales: Sales, months: Months, period: Period) -> list[str]:
+    labels = {period.length: "par rapport au mois précédent" if period.length == 1 else "par rapport à la période précédente"}
+    lines = []
+    for back, label in (labels | {12: "sur un an"}).items():
+        percent = change(sales, months, period, back)
+        if percent is not None:
+            before = period.back(back)
+            lines.append(f"{format_number(percent, signed=True)} % {label} ({period_name(before)} : {_amount(total(months, before))}).")
+    return lines
+
+
 def write_sales(table: SalesTable, period: Period, question: str) -> RagAnswer:
     sales = table.sales
     text = fold(question)
@@ -187,11 +199,10 @@ def write_sales(table: SalesTable, period: Period, question: str) -> RagAnswer:
     amount, name = total(months, period), period_name(period)
     title = f"Ventes {subject[0]}" if subject else "Ventes"
     parts, facts = [f"{title}, {name} : {_amount(amount)}."], []
-    comparisons = {period.length: period.back(period.length), 12: period.back(12)}
-    for back, before in comparisons.items():
-        percent = change(sales, months, period, back)
-        if percent is not None:
-            parts.append(f"{format_number(percent, signed=True)} % par rapport à {period_name(before)} ({_amount(total(months, before))}).")
+    parts += _changes(sales, months, period)
+    if period.length > 3:  # l'évolution récente en dit plus que le seul total
+        last = Period(min(period.end, covered(sales).end), min(period.end, covered(sales).end))
+        parts += [f"Dernier mois complet, {period_name(last)} : {_amount(total(months, last))}.", *_changes(sales, months, last)]
 
     label = None if subject else next((g for g, pattern in GROUPS.items() if g in sales.groups and re.search(rf"\b(?:{pattern})\b", text)), None)
     if label:

@@ -1,4 +1,4 @@
-"""Pilotage : écarts budgétaires et échéances de contrats, calculés sans appel au modèle."""
+"""Pilotage : écarts budgétaires, ventes et échéances de contrats, calculés sans appel au modèle."""
 
 import uuid
 from datetime import date
@@ -7,9 +7,11 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.api.deps import CurrentActor, Db
+from app.core.config import get_settings
 from app.core.permissions import Permission
 from app.tools.deadline_tools import read_deadlines
 from app.tools.finance_tools import BudgetReader, BudgetTable
+from app.tools.sales_tools import Period, SalesReader, SalesTable, change, covered, ranking, shift, total
 
 router = APIRouter(prefix="/analytics", tags=["analyses"])
 
@@ -95,3 +97,81 @@ def deadlines(actor: CurrentActor, db: Db) -> list[DeadlineOut]:
         )
         for line, chunk, filename in read_deadlines(db, actor)
     ]
+
+
+class SalesPeriodOut(BaseModel):
+    start: date
+    end: date
+    total: float
+    change: float | None  # en %, face à la période précédente de même durée
+    year_change: float | None  # en %, face à la même période un an plus tôt
+
+
+class SalesMonthOut(BaseModel):
+    month: date
+    total: float
+    complete: bool
+
+
+class SalesRankOut(BaseModel):
+    name: str
+    total: float
+    share: float  # en % des ventes de la période
+
+
+class SalesOut(BaseModel):
+    document_id: uuid.UUID
+    filename: str
+    amount_column: str
+    until: date
+    month: SalesPeriodOut
+    year: SalesPeriodOut
+    months: list[SalesMonthOut]
+    groups: dict[str, list[SalesRankOut]]  # sur la période `year`
+    unreadable: int
+    cancelled: int
+
+
+def _sales(table: SalesTable) -> SalesOut:
+    sales = table.sales
+    known, last = covered(sales), sales.last.replace(day=1)
+    end = known.end if known.end >= known.start else last  # un seul mois, entamé
+    month = Period(end, end)
+    year = Period(max(shift(end, -11), sales.first.replace(day=1)), end)
+
+    def summary(period: Period) -> SalesPeriodOut:
+        before, year_before = (change(sales, sales.months, period, back) for back in (period.length, 12))
+        return SalesPeriodOut(
+            start=period.start, end=period.end, total=float(total(sales.months, period)),
+            change=None if before is None else float(before),
+            year_change=None if year_before is None else float(year_before),
+        )
+
+    amount = total(sales.months, year)
+    return SalesOut(
+        document_id=table.document_id,
+        filename=table.filename,
+        amount_column=sales.amount_column,
+        until=sales.last,
+        month=summary(month),
+        year=summary(year),
+        months=[
+            SalesMonthOut(month=m, total=float(sales.months.get(m, 0)), complete=m <= known.end)
+            for m in Period(year.start, last).months
+        ],
+        groups={
+            label: [
+                SalesRankOut(name=name, total=float(value), share=float(round(value / amount * 100, 1)) if amount else 0)
+                for name, value in ranking(sales, label, year, 6)
+            ]
+            for label in sales.groups
+        },
+        unreadable=sales.unreadable,
+        cancelled=sales.cancelled,
+    )
+
+
+@router.get("/sales")
+def sales(actor: CurrentActor, db: Db) -> list[SalesOut]:
+    actor.require(Permission.DOCUMENTS_READ)
+    return [_sales(table) for table in SalesReader(db, get_settings().storage_dir).tables(actor)]
