@@ -55,7 +55,5 @@ entre plusieurs tableaux n'est pas encore mesuré.
 
 - Seuls les tableaux ayant une colonne de budget et une de réalisé sont analysés.
 - Les montants restent dans l'unité du document (FCFA, milliers…), sans conversion.
-- Un rapport demandé (« rédige une note sur les écarts ») passe encore par la recherche
-  documentaire, pas par ce calcul.
 - Les ventes ont leur propre analyse : [phase10-ventes.md](phase10-ventes.md). Les analyses RH
   ne sont pas développées : aucun document du corpus ne contient ces données.

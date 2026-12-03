@@ -29,6 +29,14 @@ trimestre », « Meilleurs clients cette année », « Combien avons-nous vendu 
 Une question sur les causes, le budget ou une procédure suit le circuit documentaire, comme une
 période que le fichier ne couvre pas.
 
+## Rapports
+
+« Rédige un rapport sur les ventes de novembre » ou « Prépare un rapport commercial » produit un
+rapport fait des chiffres calculés : synthèse, ventes par mois, par client, par produit. Une
+personne habilitée le valide, comme tout rapport. En Excel, chaque tableau a sa feuille, avec de
+vrais nombres. Un rapport sur le budget ou les écarts fonctionne de la même façon ; une demande
+sur leurs **causes** passe par les documents.
+
 ## Règles
 
 - Les évolutions ne comparent que des mois complets. Un mois entamé est signalé.
@@ -39,5 +47,4 @@ période que le fichier ne couvre pas.
 ## Limites
 
 - Les fichiers déjà résumés par mois (« janvier 2026 ») ne sont pas lus.
-- Une demande de rapport sur les ventes passe encore par la recherche documentaire.
 - Les montants restent dans l'unité du fichier, sans conversion de devise.

@@ -22,6 +22,7 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 8 | Stabilisation : évaluation, sécurité, installation neuve | ✅ voir [docs/phase8-stabilisation.md](docs/phase8-stabilisation.md) |
 | 9 | Rapports validés en Word et Excel | ✅ |
 | 10 | Analyse des ventes : mois, évolution, clients, produits | ✅ voir [docs/phase10-ventes.md](docs/phase10-ventes.md) |
+| 11 | Rapports chiffrés sur les ventes et le budget | ✅ |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
