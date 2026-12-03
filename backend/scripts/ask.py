@@ -71,6 +71,13 @@ def _print_agent_steps(answer: RagAnswer) -> None:
             print(f"  [vérification] {step['verdict']} : {step['reason']}")
         elif kind == "supervision":
             print(f"  [superviseur] {step['intent']} ({step['source']}, {step.get('duration_s', 0):.1f} s)")
+        elif kind == "tool":
+            print(f"  [outil] {step['tool']} {step['arguments']} -> {step['status']} ({step['duration_s']:.2f} s)")
+        elif kind == "analysis_selection":
+            print(f"  [analyse] tableau {step.get('table')}, {step.get('scope') or step.get('error')}"
+                  f" ({step.get('duration_s', 0):.1f} s)")
+        elif kind == "analysis_handover":
+            print(f"  [analyse] relais vers la recherche documentaire : {step['reason']}")
         elif kind == "report_draft":
             print(f"  [brouillon] « {step['title']} », {step['citations']} source(s), "
                   f"{step['unverified_facts']} fait(s) non vérifié(s)")
