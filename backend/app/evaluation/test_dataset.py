@@ -156,6 +156,27 @@ REPORT_ROUTING: tuple[tuple[str, str], ...] = (
     ("Rédige une mise en demeure au client grossiste qui ne paie pas.", "hors_perimetre"),
 )
 
+# Analyses budgétaires (phase 6) : (organisation, demande, postes attendus). Liste vide :
+# tout le tableau. None : le poste ou la période n'existe pas, la recherche doit prendre le relais.
+ANALYSIS_REQUESTS: tuple[tuple[str, str, tuple[str, ...] | None], ...] = (
+    ("kora", "Quels postes dépassent le budget du premier trimestre ?", ()),
+    ("kora", "Compare le budget et le réalisé du T1 2026.", ()),
+    ("kora", "Calcule l'écart budgétaire sur le transport et le carburant.", ("Transport et carburant",)),
+    ("kora", "Quel est l'écart entre le budget et le réalisé pour le marketing et les loyers ?", ("Marketing", "Loyers")),
+    ("kora", "Calcule l'écart budgétaire de la maintenance.", None),
+    ("baobab", "Avons-nous respecté le budget ce trimestre ?", ()),
+    ("baobab", "De combien la maintenance dépasse-t-elle le budget, en pourcentage ?", ("Maintenance",)),
+    ("baobab", "Calcule l'écart entre le chiffre d'affaires prévu et réalisé.", ("Chiffre d'affaires",)),
+    ("baobab", "Calcule l'écart budgétaire du marketing.", None),
+    ("baobab", "Compare le budget et le réalisé du quatrième trimestre 2024.", None),
+)
+# Pièges : le vocabulaire du budget, mais une recherche d'information.
+ANALYSIS_TRAPS: tuple[str, ...] = (
+    "Pourquoi l'énergie a-t-elle coûté plus cher que prévu ?",
+    "Qui prépare le budget révisé du deuxième trimestre ?",
+    "Quand le budget a-t-il été validé par la direction générale ?",
+)
+
 # Questions en deux parties, chacune dans un document ou une section différente : le cas
 # où une recherche unique risque de ne couvrir qu'une partie (phase 4, agent).
 # Gardées à part pour ne pas modifier les mesures de recherche de la phase 3.

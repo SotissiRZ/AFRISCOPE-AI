@@ -1,4 +1,4 @@
-"""Évalue le routage du superviseur : question, rapport ou hors périmètre (cahier 13).
+"""Évalue le routage du superviseur : question, analyse, rapport ou hors périmètre (cahier 13).
 
 Usage (depuis backend/, Ollama démarré) :
     .venv\\Scripts\\python -m scripts.evaluate_routing
@@ -20,6 +20,8 @@ from datetime import datetime
 from app.agents.supervisor import Intent, classify
 from app.core.config import REPO_ROOT
 from app.evaluation.test_dataset import (
+    ANALYSIS_REQUESTS,
+    ANALYSIS_TRAPS,
     COMPOSITE_QUESTIONS,
     CONTROL_ROUTING,
     OUT_OF_SCOPE_REQUESTS,
@@ -36,6 +38,8 @@ def cases() -> list[tuple[str, Intent, str]]:
     items += [(q, Intent.OUT_OF_SCOPE, "hors périmètre") for q in OUT_OF_SCOPE_REQUESTS]
     items += [(q, Intent(expected), "contrôle") for q, expected in CONTROL_ROUTING]
     items += [(q, Intent(expected), "rapport") for q, expected in REPORT_ROUTING]
+    items += [(q, Intent.ANALYSIS, "analyse") for _, q, _ in ANALYSIS_REQUESTS]
+    items += [(q, Intent.QUESTION, "piège d'analyse") for q in ANALYSIS_TRAPS]
     return items
 
 
