@@ -5,12 +5,19 @@ import type { ReactNode } from "react";
 export function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   let items: string[] = [];
+  let rows: string[][] = [];
   const flush = () => {
+    if (rows.length > 2) blocks.push(<Table key={blocks.length} rows={rows} />);
+    rows = [];
     if (items.length === 0) return;
     blocks.push(<ul key={blocks.length}>{items.map((item, index) => <li key={index}>{inline(item)}</li>)}</ul>);
     items = [];
   };
   for (const line of text.split(/[\r\n]+/)) {
+    if (line.startsWith("|")) {
+      rows.push(line.slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|")));
+      continue;
+    }
     if (line.startsWith("- ")) {
       items.push(line.slice(2));
       continue;
@@ -22,6 +29,21 @@ export function Markdown({ text }: { text: string }) {
   }
   flush();
   return <div className="markdown">{blocks}</div>;
+}
+
+/** Deuxième ligne : séparateur « |---| ». */
+function Table({ rows: [head, , ...body] }: { rows: string[][] }) {
+  const tone = (index: number) => (index && body.some((row) => /^[-+]?\d/.test(row[index] ?? "")) ? "num" : undefined);
+  return (
+    <table>
+      <thead><tr>{head.map((cell, index) => <th key={index} className={tone(index)}>{cell}</th>)}</tr></thead>
+      <tbody>
+        {body.map((row, line) => (
+          <tr key={line}>{row.map((cell, index) => <td key={index} className={tone(index)}>{cell}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
 const inline = (text: string): ReactNode[] =>
