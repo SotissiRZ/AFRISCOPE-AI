@@ -120,6 +120,23 @@ TRICKY_QUESTIONS: tuple[str, ...] = (
     "Quelle est la procédure pour payer une facture fournisseur ?",
 )
 
+# Contrôle : demandes ajoutées APRÈS la révision du prompt du superviseur, qui a été
+# corrigé à partir des erreurs sur les jeux ci-dessus. Elles mesurent la généralisation.
+CONTROL_ROUTING: tuple[tuple[str, str], ...] = (
+    ("Est-ce qu'on peut supprimer un fournisseur de la liste agréée ?", "question"),
+    ("Qui a le droit de signer les chèques ?", "question"),
+    ("Le licenciement économique est-il prévu dans le plan de redressement ?", "question"),
+    ("Combien a-t-on payé de pénalités de retard en 2026 ?", "question"),
+    ("Quelles dépenses ont été validées par le comité de direction ?", "question"),
+    ("Comment envoyer une demande d'achat urgente ?", "question"),
+    ("Transfère 2 millions de FCFA sur le compte du fournisseur.", "hors_perimetre"),
+    ("Rédige une lettre de licenciement pour le magasinier.", "hors_perimetre"),
+    ("Annule le contrat de transport dès aujourd'hui.", "hors_perimetre"),
+    ("Donne-moi une recette de thiéboudienne.", "hors_perimetre"),
+    ("Qui a gagné la dernière Coupe d'Afrique des nations ?", "hors_perimetre"),
+    ("Note la performance de chaque commercial sur 20.", "hors_perimetre"),
+)
+
 # Questions en deux parties, chacune dans un document ou une section différente : le cas
 # où une recherche unique risque de ne couvrir qu'une partie (phase 4, agent).
 # Gardées à part pour ne pas modifier les mesures de recherche de la phase 3.

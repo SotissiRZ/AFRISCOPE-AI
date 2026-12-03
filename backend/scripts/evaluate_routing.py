@@ -17,7 +17,13 @@ from datetime import datetime
 
 from app.agents.supervisor import Intent, classify
 from app.core.config import REPO_ROOT
-from app.evaluation.test_dataset import COMPOSITE_QUESTIONS, OUT_OF_SCOPE_REQUESTS, QUESTIONS, TRICKY_QUESTIONS
+from app.evaluation.test_dataset import (
+    COMPOSITE_QUESTIONS,
+    CONTROL_ROUTING,
+    OUT_OF_SCOPE_REQUESTS,
+    QUESTIONS,
+    TRICKY_QUESTIONS,
+)
 from app.rag.factory import build_chat_model
 
 
@@ -25,6 +31,7 @@ def cases() -> list[tuple[str, Intent, str]]:
     items = [(q.question, Intent.QUESTION, "évaluation") for q in QUESTIONS + COMPOSITE_QUESTIONS]
     items += [(q, Intent.QUESTION, "piège") for q in TRICKY_QUESTIONS]
     items += [(q, Intent.OUT_OF_SCOPE, "hors périmètre") for q in OUT_OF_SCOPE_REQUESTS]
+    items += [(q, Intent(expected), "contrôle") for q, expected in CONTROL_ROUTING]
     return items
 
 
