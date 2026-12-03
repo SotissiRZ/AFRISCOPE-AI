@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useSWRConfig } from "swr";
+import { Sources } from "@/components/Sources";
 import { api, errorMessage, useApi, type Company, type Department } from "@/lib/api";
 
 export default function CompanyPage() {
@@ -70,13 +70,7 @@ export default function CompanyPage() {
         </div>
         <button>Ajouter</button>
       </form>
-      <section className="panel">
-        <h2>Données de l&apos;entreprise</h2>
-        <p className="muted">
-          L&apos;assistant et le pilotage lisent les fichiers importés dans <Link href="/documents">Documents</Link> : PDF, Word,
-          Excel, CSV et texte. Aucune base de données externe n&apos;est connectée.
-        </p>
-      </section>
+      <Sources departments={departments ?? []} />
     </main>
   );
 }

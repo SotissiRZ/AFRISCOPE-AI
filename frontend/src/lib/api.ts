@@ -56,6 +56,7 @@ export type Profile = {
 };
 
 export type Company = { name: string; country: string | null; industry: string | null };
+export type DataSource = { id: string; kind: string; host: string; database: string; username: string; tables: string[] };
 export type Department = { id: string; name: string };
 export type Account = { id: string; email: string; role: string; status: string; department_id: string | null };
 
