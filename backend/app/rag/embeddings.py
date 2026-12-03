@@ -11,9 +11,10 @@ sont alors équivalents, et les scores comparables d'une requête à l'autre.
 import hashlib
 import math
 import re
+import threading
 from functools import lru_cache
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.database.models import EMBEDDING_DIM
 from app.ingestion.chunking import approx_token_count
@@ -35,24 +36,44 @@ class E5Embedder:
     QUERY_PREFIX = "query: "
     PASSAGE_PREFIX = "passage: "
 
+    dimension = EMBEDDING_DIM
+    max_tokens = 512
+
     def __init__(self, model_name: str, cache_dir: Path, batch_size: int = 16) -> None:
-        # Import tardif : PyTorch met plusieurs secondes à se charger.
+        self.model_name = model_name
+        self.cache_dir = cache_dir
+        self.batch_size = batch_size
+        self._loaded: Any = None
+        # Le tokenizer ne supporte pas deux appels simultanés (import et question).
+        self._lock = threading.RLock()
+
+    @property
+    def _model(self) -> Any:
+        """Chargé au premier usage : environ 10 s et 1 Go de RAM."""
+        with self._lock:
+            if self._loaded is None:
+                model = self._load()
+                if model.get_embedding_dimension() != EMBEDDING_DIM:
+                    raise ValueError(
+                        f"{self.model_name} produit des vecteurs de {model.get_embedding_dimension()} "
+                        f"dimensions, la base en attend {EMBEDDING_DIM} : une migration est nécessaire."
+                    )
+                self._loaded = model
+            return self._loaded
+
+    def _load(self) -> Any:
         from sentence_transformers import SentenceTransformer
 
-        self.model_name = model_name
-        self.batch_size = batch_size
-        self._model = SentenceTransformer(model_name, device="cpu", cache_folder=str(cache_dir))
-        self.dimension = self._model.get_embedding_dimension()
-        if self.dimension != EMBEDDING_DIM:
-            raise ValueError(
-                f"{model_name} produit des vecteurs de {self.dimension} dimensions, "
-                f"la base en attend {EMBEDDING_DIM} : une migration est nécessaire."
-            )
-        self.max_tokens = self._model.max_seq_length
-        self._tokenizer = self._model.tokenizer
+        options = {"device": "cpu", "cache_folder": str(self.cache_dir)}
+        try:
+            # Copie locale d'abord : aucun appel à Hugging Face une fois le modèle téléchargé.
+            return SentenceTransformer(self.model_name, local_files_only=True, **options)
+        except (OSError, ValueError):
+            return SentenceTransformer(self.model_name, **options)
 
     def count_tokens(self, text: str) -> int:
-        return len(self._tokenizer.encode(text, add_special_tokens=False))
+        with self._lock:
+            return len(self._model.tokenizer.encode(text, add_special_tokens=False))
 
     def embed_passages(self, texts: list[str]) -> list[list[float]]:
         return self._encode([self.PASSAGE_PREFIX + t for t in texts])
@@ -61,14 +82,18 @@ class E5Embedder:
         return self._encode([self.QUERY_PREFIX + text])[0]
 
     def _encode(self, texts: list[str]) -> list[list[float]]:
-        vectors = self._model.encode(
-            texts,
-            batch_size=self.batch_size,
-            normalize_embeddings=True,
-            convert_to_numpy=True,
-            show_progress_bar=False,
-        )
-        return vectors.tolist()
+        vectors: list[list[float]] = []
+        # Verrou rendu entre deux lots : une question n'attend pas la fin d'un gros import.
+        for start in range(0, len(texts), self.batch_size):
+            with self._lock:
+                batch = self._model.encode(
+                    texts[start : start + self.batch_size],
+                    normalize_embeddings=True,
+                    convert_to_numpy=True,
+                    show_progress_bar=False,
+                )
+            vectors += batch.tolist()
+        return vectors
 
 
 class HashingEmbedder:
