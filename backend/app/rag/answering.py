@@ -165,6 +165,15 @@ def _attr(value: str | None) -> str:
     return neutralize(value or "").replace('"', "'").replace("\n", " ")
 
 
+def page_label(filename: str, start: int | None, end: int | None) -> str:
+    """« p. 2-3 », « feuille 1 », ou rien pour un format sans pages."""
+    extension = filename.rsplit(".", 1)[-1].lower()
+    unit = {"pdf": "p.", "xlsx": "feuille"}.get(extension)
+    if unit is None or start is None:
+        return ""
+    return f"{unit} {start}" if end in (None, start) else f"{unit} {start}-{end}"
+
+
 def build_user_prompt(question: str, passages: list[RetrievedPassage]) -> str:
     blocks = []
     for number, p in enumerate(passages, start=1):

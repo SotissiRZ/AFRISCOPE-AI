@@ -23,7 +23,7 @@ from sqlalchemy import select
 from app.core.permissions import Actor, PermissionDenied
 from app.database.connection import get_session_factory
 from app.database.models import Role, User
-from app.rag.answering import AnswerStatus, RagAnswer
+from app.rag.answering import AnswerStatus, RagAnswer, page_label
 from app.rag.factory import build_assistant_workflow, build_knowledge_agent, build_rag_pipeline
 from app.services.chat_service import ChatService, PendingReportNotFound
 from scripts.demo_corpus import ORGANIZATIONS
@@ -111,8 +111,8 @@ def _print(answer: RagAnswer) -> None:
     if answer.citations:
         print("Sources :")
         for c in answer.citations:
-            pages = f"p. {c.page_start}" if c.page_start == c.page_end else f"p. {c.page_start}-{c.page_end}"
-            print(f"  S{c.number}. {c.filename}, {pages}, « {c.section_title} »")
+            pages = page_label(c.filename, c.page_start, c.page_end)
+            print(f"  S{c.number}. {c.filename}, {pages or 'document'}, « {c.section_title} »")
     elif answer.status is not AnswerStatus.ANSWERED and answer.passages:
         print("Passages les plus proches :")
         for p in answer.passages:

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from app.rag.answering import RagAnswer, Statement
+from app.rag.answering import RagAnswer, Statement, page_label
 
 REPORT_TYPE = "synthese_documentaire"
 TITLE_MAX_CHARS = 200
@@ -81,9 +81,9 @@ def draft_report(request: str, answer: RagAnswer, *, generated_at: datetime) -> 
     if answer.citations:
         lines += ["", "## Sources", ""]
         for c in answer.citations:
-            pages = f"p. {c.page_start}" if c.page_start == c.page_end else f"p. {c.page_start}-{c.page_end}"
-            section = f", « {c.section_title} »" if c.section_title else ""
-            lines.append(f"- [S{c.number}] {c.filename}, {pages}{section}")
+            section = f"« {c.section_title} »" if c.section_title else ""
+            place = [c.filename, page_label(c.filename, c.page_start, c.page_end), section]
+            lines.append(f"- [S{c.number}] {', '.join(filter(None, place))}")
 
     unverified = sum(not f.verified for f in answer.facts)
     limits = [
