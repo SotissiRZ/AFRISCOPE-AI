@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.knowledge_agent import KnowledgeAgent
 from app.agents.state import AgentLimits
+from app.agents.workflow import AssistantWorkflow
 from app.core.config import Settings, get_settings
 from app.rag.answering import RagPipeline
 from app.rag.embeddings import Embedder, get_embedder
@@ -62,4 +63,22 @@ def build_knowledge_agent(
             decision_max_tokens=settings.agent_decision_max_tokens,
         ),
         min_similarity=settings.rag_min_similarity,
+    )
+
+
+def build_assistant_workflow(
+    session: Session,
+    *,
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    model: ChatModel | None = None,
+) -> AssistantWorkflow:
+    settings = settings or get_settings()
+    retriever = HybridRetriever(session, embedder or get_embedder())
+    return AssistantWorkflow(
+        ToolRegistry([SearchDocumentsTool(retriever, top_k=settings.rag_top_k)]),
+        model or build_chat_model(settings),
+        min_similarity=settings.rag_min_similarity,
+        retry_similarity=settings.rag_retry_similarity,
+        max_generation_attempts=settings.rag_max_generation_attempts,
     )

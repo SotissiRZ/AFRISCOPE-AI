@@ -1,0 +1,237 @@
+"""Workflow orchestré avec LangGraph (cahier des charges 6.3, phase 5).
+
+    START ─► retrieve ─┬─(sous le seuil)───────────────► abstain ─┐
+                       ├─(erreur d'outil)───────────────────────────┤
+                       └─► generate ─► verify ─┬─(accepter)────────┴─► finalize ─► END
+                              ▲                 │
+                              └──(relancer, une fois)
+
+État (`WorkflowState`) : données de la requête, sérialisables, sans identité ni secret.
+Contexte (`WorkflowContext`) : identité vérifiée et services, fournis à chaque exécution
+et jamais enregistrés avec l'état.
+"""
+
+import operator
+import os
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Annotated, Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+
+from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
+from app.agents.verification_agent import Verdict, review
+from app.core.permissions import Actor, PermissionDenied
+from app.rag.answering import (
+    ABSTENTION_MESSAGE,
+    AnswerStatus,
+    RagAnswer,
+    generate_answer,
+    outcome_steps,
+)
+from app.rag.llm import ChatModel
+from app.rag.retrieval import RetrievedPassage
+from app.tools.registry import ToolRegistry, ToolStatus
+
+# Aucun envoi externe (cahier, section 10) : le client LangSmith, installé avec
+# LangGraph, ne doit jamais transmettre de trace, même si l'environnement l'active.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+
+RECURSION_LIMIT = 12  # garde-fou de LangGraph : nombre maximal d'étapes par exécution
+
+
+class WorkflowState(TypedDict, total=False):
+    request_id: str
+    question: str
+    passages: list[RetrievedPassage]
+    best_similarity: float
+    answer: RagAnswer
+    attempts: int
+    verdict: str
+    timings: Annotated[dict[str, float], lambda a, b: {**a, **b}]
+    trace: Annotated[list[dict[str, Any]], operator.add]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowContext:
+    actor: Actor
+    tools: ToolRegistry
+    model: ChatModel
+    min_similarity: float = 0.80
+    retry_similarity: float = 0.83
+    max_generation_attempts: int = 2
+
+
+Ctx = Runtime[WorkflowContext]
+
+
+# --- Nœuds ------------------------------------------------------------------------------
+
+
+def retrieve(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    ctx = runtime.context
+    call = ctx.tools.call(ctx.actor, SEARCH, {"requete": state["question"]})
+    step = {"step": "search", "origin": "initiale", "status": call.status.value, "duration_s": round(call.duration_s, 3)}
+    if call.status is ToolStatus.DENIED:
+        raise PermissionDenied(call.error)
+    if not call.ok:
+        failed = RagAnswer(status=AnswerStatus.FAILED, answer=TOOL_FAILURE_MESSAGE, reason=call.error)
+        return {"answer": failed, "passages": [], "best_similarity": 0.0, "trace": [step | {"error": call.error}]}
+    passages: list[RetrievedPassage] = call.output
+    best = max((p.similarity or 0.0 for p in passages), default=0.0)
+    step["passages"] = [
+        {
+            "number": n,
+            "chunk_id": str(p.chunk_id),
+            "document_id": str(p.document_id),
+            "similarity": round(p.similarity, 4) if p.similarity is not None else None,
+        }
+        for n, p in enumerate(passages, start=1)
+    ]
+    return {
+        "passages": passages,
+        "best_similarity": best,
+        "timings": {"retrieval_s": call.duration_s},
+        "trace": [step],
+    }
+
+
+def abstain(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    threshold = runtime.context.min_similarity
+    answer = RagAnswer(
+        status=AnswerStatus.ABSTAINED,
+        answer=ABSTENTION_MESSAGE,
+        reason=f"insufficient_evidence (similarité max {state['best_similarity']:.3f} < {threshold})",
+    )
+    return {"answer": answer}
+
+
+def generate(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    ctx = runtime.context
+    attempt = state.get("attempts", 0) + 1
+    answer = generate_answer(ctx.model, state["question"], state["passages"])
+    seconds = answer.timings.get("generation_s", 0.0)
+    step = {
+        "step": "generation",
+        "attempt": attempt,
+        "model": answer.model,
+        "status": answer.status.value,
+        "reason": answer.reason,
+        "duration_s": round(seconds, 3),
+    }
+    total = state.get("timings", {}).get("generation_s", 0.0) + seconds
+    return {"answer": answer, "attempts": attempt, "timings": {"generation_s": total}, "trace": [step]}
+
+
+def verify(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    ctx = runtime.context
+    result = review(
+        state["answer"],
+        best_similarity=state["best_similarity"],
+        attempts=state["attempts"],
+        max_attempts=ctx.max_generation_attempts,
+        retry_similarity=ctx.retry_similarity,
+    )
+    step = {
+        "step": "review",
+        "verdict": result.verdict.value,
+        "reason": result.reason,
+        "unverified_facts": result.unverified_facts,
+        "warnings": result.warnings,
+    }
+    return {"verdict": result.verdict.value, "trace": [step]}
+
+
+def finalize(state: WorkflowState) -> dict[str, Any]:
+    answer = state["answer"]
+    passages = state.get("passages", [])
+    answer.passages = passages
+    answer.timings = dict(state.get("timings", {}))
+    # Étape « verification » de la phase 3 : statut final, citations, faits non vérifiés.
+    verification = [s for s in outcome_steps(answer) if s["step"] == "verification"]
+    return {"answer": answer, "trace": verification}
+
+
+# --- Transitions ----------------------------------------------------------------------------
+
+
+def after_retrieve(state: WorkflowState, runtime: Ctx) -> str:
+    if "answer" in state:  # échec de l'outil
+        return "finalize"
+    if state["best_similarity"] < runtime.context.min_similarity:
+        return "abstain"
+    return "generate"
+
+
+def after_verify(state: WorkflowState) -> str:
+    return "generate" if state["verdict"] == Verdict.RETRY else "finalize"
+
+
+def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
+    graph = StateGraph(WorkflowState, context_schema=WorkflowContext)
+    graph.add_node("retrieve", retrieve)
+    graph.add_node("abstain", abstain)
+    graph.add_node("generate", generate)
+    graph.add_node("verify", verify)
+    graph.add_node("finalize", finalize)
+    graph.add_edge(START, "retrieve")
+    graph.add_conditional_edges("retrieve", after_retrieve, ["abstain", "generate", "finalize"])
+    graph.add_edge("abstain", "finalize")
+    graph.add_edge("generate", "verify")
+    graph.add_conditional_edges("verify", after_verify, ["generate", "finalize"])
+    graph.add_edge("finalize", END)
+    return graph.compile(checkpointer=checkpointer)
+
+
+# --- Point d'entrée -------------------------------------------------------------------------
+
+
+class AssistantWorkflow:
+    """Même interface que `RagPipeline` : utilisable tel quel par `ChatService`."""
+
+    name = "assistant_workflow"
+
+    def __init__(
+        self,
+        tools: ToolRegistry,
+        model: ChatModel,
+        *,
+        min_similarity: float = 0.80,
+        retry_similarity: float = 0.83,
+        max_generation_attempts: int = 2,
+    ) -> None:
+        if max_generation_attempts < 1:
+            raise ValueError("Il faut au moins une tentative de génération.")
+        self.tools = tools
+        self.model = model
+        self.min_similarity = min_similarity
+        self.retry_similarity = retry_similarity
+        self.max_generation_attempts = max_generation_attempts
+        self.graph = build_graph()
+
+    def answer(self, actor: Actor, question: str) -> RagAnswer:
+        start = time.perf_counter()
+        context = WorkflowContext(
+            actor=actor,
+            tools=self.tools,
+            model=self.model,
+            min_similarity=self.min_similarity,
+            retry_similarity=self.retry_similarity,
+            max_generation_attempts=self.max_generation_attempts,
+        )
+        initial: WorkflowState = {
+            "request_id": str(uuid.uuid4()),
+            "question": question.strip(),
+            "attempts": 0,
+            "timings": {},
+            "trace": [],
+        }
+        state = self.graph.invoke(initial, {"recursion_limit": RECURSION_LIMIT}, context=context)
+        answer: RagAnswer = state["answer"]
+        answer.timings["workflow_s"] = time.perf_counter() - start
+        answer.trace = state["trace"]
+        return answer

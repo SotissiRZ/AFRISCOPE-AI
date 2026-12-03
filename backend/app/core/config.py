@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     # Recherche et réponse.
     rag_top_k: int = Field(default=4, ge=1, le=10)  # chaque passage ajouté coûte ~10 s sur CPU
     rag_min_similarity: float = Field(default=0.80, ge=-1, le=1)  # seuil d'abstention calibré
+    # Workflow (phase 5) : au-delà de cette similarité, une abstention du modèle est jugée
+    # suspecte et la génération relancée une fois. 0,83 : au-dessus de toutes les questions
+    # sans réponse mesurées (max 0,827).
+    rag_retry_similarity: float = Field(default=0.83, ge=-1, le=1)
+    rag_max_generation_attempts: int = Field(default=2, ge=1, le=3)
 
     # Agent de recherche (phase 4). Une décision du modèle coûte 20 à 40 s sur CPU.
     agent_max_searches: int = Field(default=3, ge=1, le=6)  # recherche initiale comprise
