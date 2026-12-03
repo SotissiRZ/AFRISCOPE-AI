@@ -30,6 +30,7 @@ class Settings(BaseSettings):
 
     # Ingestion. Fichiers stockés sous storage_dir/<organisation>/<document>.<ext>.
     storage_dir: Path = REPO_ROOT / "data" / "raw"
+    reports_dir: Path = REPO_ROOT / "data" / "reports"  # rapports validés : <organisation>/<rapport>.md
     max_upload_mb: int = Field(default=50, gt=0)
     max_pdf_pages: int = Field(default=1000, gt=0)
 
