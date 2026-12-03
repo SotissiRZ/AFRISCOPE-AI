@@ -17,6 +17,8 @@ pgvector==0.5.1
 
 # Ingestion (PyMuPDF : licence AGPL-3.0, voir docs/decisions.md)
 pymupdf==2.2
+openpyxl==3.1.5  # Excel
+python-docx==1.2.0  # Word
 
 # RAG : embeddings (intfloat/multilingual-e5-base)
 torch==2.15.0+cpu

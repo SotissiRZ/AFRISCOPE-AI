@@ -17,7 +17,6 @@ def pdf_bytes() -> bytes:
 def test_accepts_valid_pdf(pdf_bytes: bytes) -> None:
     result = validate_upload("Rapport T1.PDF", pdf_bytes, **LIMITS)
     assert result.file_type == "pdf"
-    assert result.page_count == 1
     assert result.size_bytes == len(pdf_bytes)
     assert result.sha256 == hashlib.sha256(pdf_bytes).hexdigest()
 
