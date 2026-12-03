@@ -74,8 +74,8 @@ Les 26 autres questions n'ont pas été remesurées après ce plafonnement.
 
 ## Limites
 
-- Les rapports s'impriment ou s'enregistrent en PDF depuis le navigateur ; pas d'export Word
-  ou Excel.
+- Un rapport validé se télécharge en Word ou en Excel ; le PDF passe par l'impression du
+  navigateur.
 - Une table importée d'une base de données est une copie, à actualiser à la main, limitée à
   20 000 lignes. Au-delà, créer dans la base une vue qui la résume.
 - Les échéances et les indicateurs sont lus dans les tableaux des documents. Le passage du
