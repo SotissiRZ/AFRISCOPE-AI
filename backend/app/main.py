@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import analytics, auth, chat, documents, health, organizations, reports, system
+from app.api.routes import analytics, auth, chat, documents, health, organizations, reports, sources, system
 from app.core.config import get_settings
 from app.core.permissions import PermissionDenied
 from app.database.connection import get_session_factory
@@ -17,6 +17,7 @@ from app.services.chat_service import ConversationNotFound, InvalidQuestion, Pen
 from app.services.document_service import DocumentNotFound, DuplicateDocumentError
 from app.services.jobs import BackgroundJobs, recover
 from app.services.report_service import ReportNotFound
+from app.services.source_service import SourceError, SourceNotFound
 from app.services.user_service import InvalidUser, UserNotFound
 
 ERROR_STATUS: dict[type[Exception], int] = {
@@ -26,12 +27,14 @@ ERROR_STATUS: dict[type[Exception], int] = {
     DocumentNotFound: 404,
     PendingReportNotFound: 404,
     ReportNotFound: 404,
+    SourceNotFound: 404,
     UserNotFound: 404,
     DuplicateDocumentError: 409,
     IngestionError: 422,
     InvalidPassword: 422,
     InvalidQuestion: 422,
     InvalidUser: 422,
+    SourceError: 422,
     TooManyAttempts: 429,
 }
 
@@ -86,7 +89,7 @@ def create_app() -> FastAPI:
         return response
 
     api = APIRouter(prefix="/api")
-    for module in (auth, analytics, organizations, documents, chat, reports, system):
+    for module in (auth, analytics, organizations, documents, chat, reports, sources, system):
         api.include_router(module.router)
     app.include_router(health.router)
     app.include_router(api)

@@ -12,6 +12,7 @@ import io
 import re
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime
+from decimal import Decimal
 
 import docx
 import openpyxl
@@ -95,7 +96,7 @@ def sheet_elements(rows: Iterable[Row], page: int) -> list[Element]:
     return elements
 
 
-def _number(value: float, number_format: str) -> str:
+def _number(value: float | Decimal, number_format: str) -> str:
     percent = "%" in number_format
     # Arrondi : efface les traces de calcul binaire (334 799 999,99999994).
     text = f"{round(value * 100 if percent else value, 6):,.6f}".rstrip("0").rstrip(".")
@@ -104,14 +105,14 @@ def _number(value: float, number_format: str) -> str:
     return f"{text} %" if percent else text
 
 
-def _cell(cell) -> str:
-    value = cell.value
-    if value is None:
+def format_value(value: object, number_format: str = "") -> str:
+    """Valeur d'une cellule ou d'une colonne de base de données, au format français."""
+    if value is None or isinstance(value, bytes):
         return ""
     if isinstance(value, bool):
         return "Oui" if value else "Non"
-    if isinstance(value, int | float):
-        return _number(value, cell.number_format or "")
+    if isinstance(value, int | float | Decimal):
+        return _number(value, number_format)
     if isinstance(value, datetime):
         return value.strftime("%d/%m/%Y %H:%M" if value.hour or value.minute else "%d/%m/%Y")
     if isinstance(value, date):
@@ -131,7 +132,7 @@ class XlsxExtractor:
         # Une feuille masquée a été retirée de la vue par son auteur : elle n'est pas lue.
         for number, sheet in enumerate((s for s in book.worksheets if s.sheet_state == "visible"), start=1):
             sheet.reset_dimensions()  # certains logiciels écrivent des dimensions fausses
-            rows = ([_cell(cell) for cell in row] for row in sheet.iter_rows())
+            rows = ([format_value(cell.value, getattr(cell, "number_format", None) or "") for cell in row] for row in sheet.iter_rows())
             content = sheet_elements(rows, number)
             heading = Element(ElementKind.HEADING, sheet.title, number, heading_level=1)
             pages.append([heading, *content] if content else [])

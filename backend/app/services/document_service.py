@@ -175,6 +175,22 @@ class DocumentService:
         document = self._get_scoped(actor, document_id)
         return self._process(actor, document, self.storage.read(document.storage_path))
 
+    def replace(self, actor: Actor, document_id: uuid.UUID, data: bytes) -> bool:
+        """Nouvelle version d'un document, à réindexer ensuite. Faux si le contenu est identique."""
+        actor.require(Permission.DOCUMENTS_UPLOAD)
+        document = self._get_scoped(actor, document_id)
+        validated = validate_upload(document.filename, data, max_bytes=self.max_bytes, max_pages=self.max_pages)
+        if validated.sha256 == document.content_hash:
+            return False
+        self.storage.save(actor.organization_id, document.id, document.file_type, data)
+        document.content_hash = validated.sha256
+        document.size_bytes = validated.size_bytes
+        document.version += 1
+        document.processing_status = ProcessingStatus.RECEIVED
+        audit.record(self.session, actor, "document.updated", resource_type="document", resource_id=document.id)
+        self.session.commit()
+        return True
+
     def prepare_reindex(self, actor: Actor, document_id: uuid.UUID) -> None:
         """Vérifie les droits et signale l'attente avant une réindexation en tâche de fond."""
         actor.require(Permission.DOCUMENTS_UPLOAD)
