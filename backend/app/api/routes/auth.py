@@ -29,6 +29,7 @@ class Profile(BaseModel):
     email: str
     role: str
     organization: str
+    country: str | None
     department_id: uuid.UUID | None
     permissions: list[str]
     must_change_password: bool
@@ -40,6 +41,7 @@ def _profile(identity: Identity) -> Profile:
         email=identity.user.email,
         role=identity.role.name,
         organization=identity.organization.name,
+        country=identity.organization.country,
         department_id=identity.user.department_id,
         permissions=sorted(identity.actor.permissions),
         must_change_password=identity.must_change_password,
