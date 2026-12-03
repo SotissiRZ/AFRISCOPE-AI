@@ -5,8 +5,8 @@ Usage (depuis backend/) :
     .venv\\Scripts\\python -m scripts.seed_demo --reset   # supprime puis recrée
 
 Chaque organisation reçoit un département Finance et quatre comptes : administrateur,
-directeur général (valide les rapports), responsable financier et collaborateur. Les mots de passe ne sont pas encore définis
-(l'authentification arrive avec l'interface) : les comptes ne permettent pas de se connecter.
+directeur général (valide les rapports), responsable financier et collaborateur. Tous partagent
+un mot de passe de démonstration, généré au premier lancement ou choisi avec --mot-de-passe.
 """
 
 import argparse
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.permissions import DEFAULT_ROLE_PERMISSIONS, Actor, RoleName
+from app.core.security import MIN_PASSWORD_LENGTH, hash_password, temporary_password
 from app.database.connection import get_session_factory
 from app.database.models import Classification, Department, Document, Organization, Report, Role, User
 from app.services.document_service import DocumentService, DuplicateDocumentError
@@ -95,6 +96,22 @@ def reset(session: Session, storage: LocalFileStorage) -> None:
     session.commit()
 
 
+def set_passwords(session: Session, password: str | None) -> None:
+    emails = [f"{login}@{spec.email_domain}" for spec in ORGANIZATIONS for login, _, _ in ACCOUNTS]
+    users = session.scalars(select(User).where(User.email.in_(emails))).all()
+    if password is None:
+        users = [u for u in users if u.password_hash == UNUSABLE_PASSWORD]
+        password = temporary_password()
+    if not users:
+        return
+    hashed = hash_password(password)
+    for user in users:
+        user.password_hash = hashed
+    session.commit()
+    print("\nComptes de démonstration : " + ", ".join(sorted(u.email for u in users)))
+    print(f"Mot de passe commun : {password}")
+
+
 def seed(session: Session, service: DocumentService) -> None:
     for spec in ORGANIZATIONS:
         org = _get_or_create_org(session, spec)
@@ -133,7 +150,10 @@ def seed(session: Session, service: DocumentService) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--reset", action="store_true", help="supprime les données de démo avant de les recréer")
+    parser.add_argument("--mot-de-passe", help="mot de passe commun des comptes de démo")
     args = parser.parse_args()
+    if args.mot_de_passe and len(args.mot_de_passe) < MIN_PASSWORD_LENGTH:
+        parser.error(f"{MIN_PASSWORD_LENGTH} caractères au moins")
 
     session = get_session_factory()()
     storage = LocalFileStorage(DocumentService(session).storage.root)
@@ -143,6 +163,7 @@ def main() -> None:
             reset(session, storage)
             print("Données de démonstration supprimées.")
         seed(session, service)
+        set_passwords(session, args.mot_de_passe)
     finally:
         session.close()
 

@@ -10,9 +10,9 @@ Usage (depuis backend/) :
 Les droits du compte s'appliquent : « collaborateur » ne voit pas les documents
 confidentiels. Chaque question est journalisée comme depuis l'interface.
 
-Un rapport demandé en mode workflow attend une validation humaine. Les points de
-sauvegarde du graphe sont en mémoire : la décision se prend dans la même exécution,
-par le compte --validateur (décision demandée au clavier si --decision est absent).
+Un rapport demandé en mode workflow attend une validation humaine : ici par le compte
+--validateur (décision demandée au clavier si --decision est absent), ou plus tard dans
+l'interface web.
 """
 
 import argparse
@@ -125,7 +125,7 @@ def _print(answer: RagAnswer) -> None:
 
 def _decide(chat: ChatService, session, args, execution_id) -> None:
     if args.validateur is None:
-        print("\nRapport en attente : relancez avec --validateur <compte> pour le valider ou le rejeter.")
+        print("\nRapport en attente : validez-le ou rejetez-le dans l'interface web, page Rapports.")
         return
     decision, comment = args.decision, args.commentaire
     if decision is None:
