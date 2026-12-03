@@ -170,6 +170,28 @@ i.even { background: var(--edge); }
 .today-mark { display: inline-block; width: 2px; height: 14px; vertical-align: -2px; background: var(--accent); }
 .legend i { margin-right: 6px; }
 
+.sales .split { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 36px; margin-top: 14px; }
+.sales dl { display: flex; flex-wrap: wrap; gap: 8px 48px; }
+.sales dt { color: var(--muted); }
+.sales dt::first-letter { text-transform: uppercase; }
+.sales dd { font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
+.sales h3 { font-size: 15px; margin: 0 auto 0 0; }
+.sales dl span { margin-right: 14px; }
+.sales select { width: auto; }
+.sales table { margin-top: 8px; }
+.sales .gauge { margin-top: 6px; }
+.columns { list-style: none; display: flex; gap: 6px; height: 190px; margin-top: 22px; padding: 0; }
+.columns li { position: relative; flex: 1; margin: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; outline-offset: 2px; }
+.columns i { flex: none; width: 100%; max-width: 34px; min-height: 2px; background: #74888a; border-radius: 4px 4px 0 0; }
+.columns .current i { background: var(--accent); }
+.columns .partial i { background: none; border: 1px dashed #74888a; border-bottom: 0; }
+.columns li:hover i, .columns li:focus-visible i { filter: brightness(1.25); }
+.columns small { flex: none; margin-top: 6px; color: var(--muted); font-size: 13px; }
+.tip { position: absolute; z-index: 2; bottom: 100%; left: 50%; translate: -50% 0; display: none; gap: 2px; padding: 8px 12px; white-space: nowrap; font-size: 14px; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; pointer-events: none; }
+.columns li:hover .tip, .columns li:focus-visible .tip { display: grid; }
+.columns li:nth-last-child(-n + 2) .tip { left: auto; right: 0; translate: 0; }
+.columns li:nth-child(-n + 2) .tip { left: 0; translate: 0; }
+
 /* Bases de données */
 .source { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .source .row { margin-top: 12px; }
@@ -257,6 +279,7 @@ main.login { display: grid; grid-template-columns: minmax(380px, 5fr) 8fr; min-h
   nav a { justify-content: center; padding: 12px 0; position: relative; }
   nav .count { position: absolute; top: 0; right: 0; }
   .board { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .sales .split { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .indicators > div:nth-child(3) { border-left: 0; }
   .indicators > div:nth-child(n + 3) { border-top: 1px solid var(--line); }

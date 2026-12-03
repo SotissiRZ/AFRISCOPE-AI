@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { can, canAnalyze, useProfile } from "@/components/Shell";
+import { Sales } from "@/components/Sales";
 import { Timeline } from "@/components/Timeline";
-import { useApi, type BudgetLine, type BudgetTable, type Deadline, type DocumentItem, type PendingReport } from "@/lib/api";
+import { useApi, type BudgetLine, type BudgetTable, type Deadline, type DocumentItem, type PendingReport, type SalesTable } from "@/lib/api";
 import { documentUrl, formatAmount, formatPercent, formatShort, formatSigned, pageLabel } from "@/lib/labels";
 import { decisions, reconcile, type Decision, type Step, type Totals } from "@/lib/pilotage";
 
@@ -15,6 +16,7 @@ export default function OverviewPage() {
   const allowed = canAnalyze(profile);
   const { data: tables, error } = useApi<BudgetTable[]>(allowed ? "/analytics/budget" : null);
   const { data: deadlines } = useApi<Deadline[]>(allowed ? "/analytics/deadlines" : null);
+  const { data: sales } = useApi<SalesTable[]>(allowed ? "/analytics/sales" : null);
   const { data: documents } = useApi<DocumentItem[]>(allowed ? "/documents" : null);
   const { data: reports } = useApi<PendingReport[]>(allowed && can(profile, "reports:validate") ? "/reports/pending" : null);
   const [selected, setSelected] = useState(0);
@@ -73,6 +75,7 @@ export default function OverviewPage() {
         </section>
         <Queue items={queue} />
       </div>
+      {sales?.length ? <Sales tables={sales} /> : null}
       {deadlines?.length ? <Timeline contracts={deadlines} /> : null}
     </main>
   );

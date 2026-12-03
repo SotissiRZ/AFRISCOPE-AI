@@ -132,6 +132,19 @@ export type BudgetTable = {
   lines: BudgetLine[];
   unreadable: string[];
 };
+export type SalesPeriod = { start: string; end: string; total: number; change: number | null; year_change: number | null };
+export type SalesTable = {
+  document_id: string;
+  filename: string;
+  amount_column: string;
+  until: string;
+  month: SalesPeriod;
+  year: SalesPeriod;
+  months: { month: string; total: number; complete: boolean }[];
+  groups: Record<string, { name: string; total: number; share: number }[]>;
+  unreadable: number;
+  cancelled: number;
+};
 export type Deadline = {
   label: string;
   subject: string | null;
