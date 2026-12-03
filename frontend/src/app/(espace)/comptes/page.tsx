@@ -10,7 +10,7 @@ const ASSIGNABLE = Object.entries(ROLES).filter(([key]) => key !== "platform_adm
 export default function AccountsPage() {
   const me = useProfile();
   const { data: accounts, error, mutate } = useApi<Account[]>("/users");
-  const { data: departments, mutate: reloadDepartments } = useApi<Department[]>("/departments");
+  const { data: departments } = useApi<Department[]>("/departments");
   const [failure, setFailure] = useState("");
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
 
@@ -38,16 +38,6 @@ export default function AccountsPage() {
     });
   }
 
-  function createDepartment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    void run(async () => {
-      await api("/departments", { json: { name: new FormData(form).get("name") } });
-      form.reset();
-      await reloadDepartments();
-    });
-  }
-
   const change = (id: string, json: object) => run(() => api(`/users/${id}`, { method: "PATCH", json }));
 
   function resetPassword(account: Account) {
@@ -68,7 +58,7 @@ export default function AccountsPage() {
 
   return (
     <main>
-      <h1>Comptes</h1>
+      <div className="head"><h1>Comptes</h1></div>
       <form className="panel row" onSubmit={create}>
         <div>
           <label htmlFor="email">Adresse e-mail</label>
@@ -128,7 +118,7 @@ export default function AccountsPage() {
                       </select>
                     )}
                   </td>
-                  <td><span className={`chip ${disabled ? "bad" : ""}`}>{ACCOUNT_STATUS[account.status]}</span></td>
+                  <td><i className={`dot ${disabled ? "bad" : account.status === "active" ? "ok" : "warn"}`} aria-hidden="true" />{ACCOUNT_STATUS[account.status]}</td>
                   <td className="actions">
                     {locked ? null : (
                       <>
@@ -145,15 +135,6 @@ export default function AccountsPage() {
           </tbody>
         </table>
       </section>
-      <h2>Départements</h2>
-      <p>{departments?.map((d) => d.name).join(", ") || "Aucun département."}</p>
-      <form className="panel row" onSubmit={createDepartment}>
-        <div>
-          <label htmlFor="name">Nouveau département</label>
-          <input id="name" name="name" minLength={2} maxLength={100} required />
-        </div>
-        <button>Ajouter</button>
-      </form>
     </main>
   );
 }
