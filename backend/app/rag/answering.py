@@ -131,6 +131,15 @@ class Citation:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class Table:
+    """Tableau calculé par le code, repris tel quel dans un rapport."""
+
+    title: str
+    header: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]
+
+
 @dataclass(slots=True)
 class RagAnswer:
     status: AnswerStatus
@@ -147,6 +156,7 @@ class RagAnswer:
     reason: str | None = None
     # Étapes détaillées, pour un agent ; vide pour la chaîne RAG simple.
     trace: list[dict[str, Any]] = field(default_factory=list)
+    tables: list[Table] = field(default_factory=list)  # chiffres calculés, sans modèle de langage
     # Rapport demandé : brouillon en attente (avec thread_id) ou décision enregistrée.
     report: dict[str, Any] | None = None
 

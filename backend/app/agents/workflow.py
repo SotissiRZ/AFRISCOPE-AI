@@ -37,11 +37,11 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
 
-from app.agents.finance_agent import analyze_budget
-from app.agents.sales_agent import analyze_sales
+from app.agents.finance_agent import analyze_budget, is_budget_report
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
-from app.agents.reporting_agent import ReportDraft, draft_report
-from app.agents.supervisor import ABOUT_MESSAGE, OUT_OF_SCOPE_MESSAGE, Intent, classify
+from app.agents.reporting_agent import ReportDraft, draft_report, report_subject
+from app.agents.sales_agent import analyze_sales
+from app.agents.supervisor import ABOUT_MESSAGE, OUT_OF_SCOPE_MESSAGE, Intent, Routing, classify
 from app.agents.verification_agent import Verdict, review
 from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
 from app.rag.answering import (
@@ -79,6 +79,7 @@ CHECKPOINT_TYPES = [
     ("app.rag.answering", "AnswerStatus"),
     ("app.rag.answering", "Statement"),
     ("app.rag.answering", "Citation"),
+    ("app.rag.answering", "Table"),
     ("app.rag.retrieval", "RetrievedPassage"),
     ("app.database.models", "Classification"),
     ("app.agents.reporting_agent", "ReportDraft"),
@@ -150,10 +151,12 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
     ctx = runtime.context
     if not ctx.use_supervisor:
         return {"intent": Intent.QUESTION.value, "trace": [{"step": "supervision", "intent": "question", "source": "disabled"}]}
-    if sales := analyze_sales(ctx.tools, ctx.actor, state["question"]):
-        step = {"step": "supervision", "intent": Intent.ANALYSIS.value, "source": "rule"}
-        return {"intent": Intent.ANALYSIS.value, "answer": sales.answer, "trace": [step, sales.step]}
-    routing = classify(ctx.model, state["question"])
+    subject = report_subject(state["question"])
+    sales = analyze_sales(ctx.tools, ctx.actor, subject or state["question"], report=subject is not None)
+    if sales:
+        routing = Routing(Intent.ANALYSIS if subject is None else Intent.REPORT, "rule")
+    else:
+        routing = classify(ctx.model, state["question"])
     intent, notices = routing.intent, []
     step: dict[str, Any] = {
         "step": "supervision",
@@ -170,12 +173,13 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
         elif not has_permission(ctx.actor.permissions, Permission.REPORTS_CREATE):
             intent, step["downgraded"] = Intent.QUESTION, "permission"
             notices.append(REPORT_DENIED_NOTICE)
-    return {
+    update = {
         "intent": intent.value,
         "notices": notices,
         "timings": {"supervision_s": routing.duration_s},
         "trace": [step],
     }
+    return update | {"answer": sales.answer, "trace": [step, sales.step]} if sales else update
 
 
 def refuse(state: WorkflowState) -> dict[str, Any]:
@@ -346,12 +350,19 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 
 def after_supervise(state: WorkflowState) -> str:
     if "answer" in state:  # ventes déjà calculées
-        return "finalize"
+        return _with_figures(state)
+    if state["intent"] == Intent.REPORT and is_budget_report(report_subject(state["question"])):
+        return "analyze"
     return {Intent.OUT_OF_SCOPE: "refuse", Intent.ABOUT: "refuse", Intent.ANALYSIS: "analyze"}.get(Intent(state["intent"]), "retrieve")
 
 
 def after_analyze(state: WorkflowState) -> str:
-    return "finalize" if "answer" in state else "retrieve"
+    return _with_figures(state) if "answer" in state else "retrieve"
+
+
+def _with_figures(state: WorkflowState) -> str:
+    wanted = state["intent"] == Intent.REPORT and state["answer"].status is AnswerStatus.ANSWERED
+    return "write_report_draft" if wanted else "finalize"
 
 
 def after_retrieve(state: WorkflowState, runtime: Ctx) -> str:
@@ -384,8 +395,8 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph.add_node("request_validation", request_validation)
     graph.add_node("finalize", finalize)
     graph.add_edge(START, "supervise")
-    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse", "analyze", "finalize"])
-    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "finalize"])
+    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse", "analyze", "write_report_draft", "finalize"])
+    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "write_report_draft", "finalize"])
     graph.add_edge("refuse", "finalize")
     graph.add_conditional_edges("retrieve", after_retrieve, ["abstain", "generate", "finalize"])
     graph.add_edge("abstain", "finalize")

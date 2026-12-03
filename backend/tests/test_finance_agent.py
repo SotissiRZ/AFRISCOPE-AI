@@ -1,10 +1,11 @@
 """Agent d'analyse financière, dans le workflow complet et sans base de données."""
 
+import dataclasses
 import uuid
 
 import pytest
 
-from app.agents.finance_agent import ALL, NONE, SOME
+from app.agents.finance_agent import ALL, NONE, SOME, is_budget_report
 from app.agents.supervisor import SCHEMA as SUPERVISOR_SCHEMA
 from app.agents.workflow import ANALYSIS_DENIED_NOTICE, AssistantWorkflow
 from app.core.permissions import Actor, Permission
@@ -17,6 +18,7 @@ from app.tools.search_tools import SearchDocumentsTool
 from tests.test_answering import model_output
 from tests.test_calculation_tools import HEADER, TABLE
 from tests.test_knowledge_agent import ACTOR, CA, KeywordRetriever
+from tests.test_workflow import FakeReports
 
 ANALYST = Actor(
     user_id=uuid.uuid4(),
@@ -121,3 +123,26 @@ def test_user_without_analytics_permission_gets_a_documentary_answer() -> None:
     answer = ask(AnalysisModel(choice(ALL)), budget_table(), actor=ACTOR)
     assert answer.warnings[0] == ANALYSIS_DENIED_NOTICE
     assert answer.citations[0].chunk_id == CA.chunk_id
+
+
+def test_budget_report_reuses_the_computed_variances() -> None:
+    class ReportModel(AnalysisModel):
+        def generate_json(self, system, user, schema, *, max_tokens=None) -> LLMResult:
+            if schema is SUPERVISOR_SCHEMA:
+                return LLMResult({"intention": "rapport"}, self.model_name, 1, 1, 0.01)
+            return super().generate_json(system, user, schema, max_tokens=max_tokens)
+
+    reader, model = FakeReader(budget_table()), ReportModel(choice(ALL))
+    actor = dataclasses.replace(ANALYST, permissions=ANALYST.permissions | {Permission.REPORTS_CREATE.value})
+    tools = ToolRegistry([ListBudgetTablesTool(reader), BudgetVarianceTool(reader)])
+    draft = AssistantWorkflow(tools, model, reports=FakeReports()).answer(actor, "Rédige une note sur les écarts budgétaires")
+    assert draft.status is AnswerStatus.AWAITING_VALIDATION and model.answers == 0
+    assert "| Transport et carburant | 18 000 000 | 21 600 000 | +3 600 000 | +20,0 % | défavorable |" in draft.report["markdown"]
+
+
+@pytest.mark.parametrize(("subject", "computed"), [
+    ("les écarts budgétaires", True), ("le budget du trimestre", True),
+    ("les causes des écarts budgétaires", False), ("la trésorerie", False), (None, False),
+])
+def test_only_figures_are_computed(subject: str | None, computed: bool) -> None:
+    assert is_budget_report(subject) is computed

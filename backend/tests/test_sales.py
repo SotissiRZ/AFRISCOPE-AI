@@ -1,5 +1,6 @@
 """Ventes : lecture des fichiers, calculs, reconnaissance des demandes."""
 
+import dataclasses
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -7,8 +8,8 @@ from decimal import Decimal
 import pytest
 
 from app.agents.sales_agent import analyze_sales, find_period, is_sales_request
-from app.agents.workflow import AssistantWorkflow
-from app.core.permissions import PermissionDenied, RoleName
+from app.agents.workflow import REPORT_DENIED_NOTICE, AssistantWorkflow
+from app.core.permissions import Permission, PermissionDenied, RoleName
 from app.database.models import Classification, ProcessingStatus
 from app.rag.answering import AnswerStatus
 from app.services.storage import LocalFileStorage
@@ -17,6 +18,7 @@ from app.tools.registry import ToolRegistry
 from app.tools.sales_tools import Period, ReadSalesTool, SalesReader, SalesTable, change, parse_sales, ranking, total
 from tests.factories import make_actor, make_chunk, make_department, make_document, make_org
 from tests.test_finance_agent import ANALYST
+from tests.test_workflow import VALIDATOR, FakeReports
 
 HEADER = ("N° facture", "Date", "Client", "Produit", "Quantité", "Montant HT", "Montant TTC", "Statut")
 TODAY = date(2026, 12, 3)
@@ -213,3 +215,31 @@ def test_recent_period_missing_from_the_file_is_said_clearly() -> None:
     found = sales(*every_month(date(2026, 1, 1), 6))
     result = analyze_sales(ToolRegistry([ReadSalesTool(Reader(found))]), ANALYST, "Quelles sont les ventes du mois dernier ?")
     assert result.answer.status is AnswerStatus.ABSTAINED and "28/06/2026" in result.answer.answer
+
+
+# --- Rapport ---
+
+
+REPORTER = dataclasses.replace(ANALYST, permissions=ANALYST.permissions | {Permission.REPORTS_CREATE.value})
+
+
+@pytest.mark.parametrize("request_text", ["Rédige un rapport sur les ventes de novembre", "Prépare-moi un rapport commercial de novembre"])
+def test_sales_report_is_made_of_computed_tables_and_awaits_validation(request_text: str) -> None:
+    rows = [line.replace("Sahel", "Sahel\n## Faux titre") for line in CSV.splitlines()]
+    found = parse_sales("Ventes.csv", [tuple(tuple(line.split(";")) for line in rows)], TODAY)
+    workflow = AssistantWorkflow(ToolRegistry([ReadSalesTool(Reader(found))]), NoModel(), reports=FakeReports())
+    draft = workflow.answer(REPORTER, request_text)
+    assert draft.status is AnswerStatus.AWAITING_VALIDATION
+    markdown = draft.report["markdown"]
+    assert "Ventes, novembre 2026 : 1 500 000." in markdown and "## Ventes par client" in markdown
+    assert "| Sahel ## Faux titre | 1 500 000 | 100,0 % |" in markdown and "\n## Faux titre" not in markdown
+    assert "Montants calculés par le code" in markdown and "modèle de langage" not in markdown
+    final = workflow.resume(VALIDATOR, draft.report["thread_id"], approve=True)  # relu depuis le point de sauvegarde
+    assert final.report["status"] == "validated" and final.tables[0].title == "Ventes par client"
+
+
+def test_sales_report_without_permission_becomes_an_answer() -> None:
+    found = parse_sales("Ventes.csv", [tuple(tuple(line.split(";")) for line in CSV.splitlines())], TODAY)
+    workflow = AssistantWorkflow(ToolRegistry([ReadSalesTool(Reader(found))]), NoModel(), reports=FakeReports())
+    answer = workflow.answer(ANALYST, "Rédige un rapport sur les ventes de novembre")
+    assert answer.status is AnswerStatus.ANSWERED and answer.report is None and answer.warnings[0] == REPORT_DENIED_NOTICE

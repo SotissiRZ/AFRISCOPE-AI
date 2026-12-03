@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from app.ingestion.extractor import rows_to_markdown
 from app.rag.answering import RagAnswer, Statement, page_label
 
 REPORT_TYPE = "synthese_documentaire"
@@ -21,6 +22,7 @@ _REQUEST_PREFIX = re.compile(
     r"(?:rédige|rédiger|prépare|préparer|fais|faire|écris|écrire|produis|produire|établis|établir)"
     r"(?:[- ]?(?:moi|nous))?\s+(?:un|une|le|la)\s+"
     r"(?:rapport|note|synthèse|compte[- ]rendu|bilan)\s*"
+    r"(?:(?:détaillée?|complet|complète|court|courte|brève|mensuel|mensuelle|annuel|annuelle)\s+)?"
     r"(?:(?:sur|concernant|à\s+propos\s+de|relatif\s+à|relative\s+à|des|du|de)\s+)?",
     re.IGNORECASE,
 )
@@ -44,8 +46,16 @@ class ReportDraft:
         }
 
 
+def report_subject(request: str) -> str | None:
+    """Sujet du rapport demandé ; None si la demande n'est pas d'écrire un document."""
+    request = re.sub(r"\b(rapport|note|synthèse|bilan)\s+commerciale?\b", r"\1 sur les ventes", request, flags=re.IGNORECASE)
+    match = _REQUEST_PREFIX.match(request)
+    return request[match.end() :] if match else None
+
+
 def report_title(request: str) -> str:
-    subject = _REQUEST_PREFIX.sub("", request.strip()).strip(" .?!")
+    subject = report_subject(request)
+    subject = (request if subject is None else subject).strip(" .?!")
     subject = subject[:1].upper() + subject[1:] if subject else "Synthèse documentaire"
     return subject[:TITLE_MAX_CHARS]
 
@@ -66,7 +76,11 @@ def draft_report(request: str, answer: RagAnswer, *, generated_at: datetime) -> 
         "",
         answer.answer,
     ]
-    if answer.facts:
+    for table in answer.tables:  # reprend les faits, en plus lisible
+        # Sur une seule ligne : un nom de client ne doit pas pouvoir ajouter une rubrique.
+        rows = tuple(tuple(" ".join(cell.split()) for cell in row) for row in (table.header, *table.rows))
+        lines += ["", f"## {' '.join(table.title.split())}", "", rows_to_markdown(rows)]
+    if answer.facts and not answer.tables:
         lines += ["", "## Éléments factuels", ""]
         for fact in answer.facts:
             flag = "" if fact.verified else f" — **non vérifié** : {'; '.join(fact.issues)}"
@@ -88,7 +102,9 @@ def draft_report(request: str, answer: RagAnswer, *, generated_at: datetime) -> 
     unverified = sum(not f.verified for f in answer.facts)
     limits = [
         "Contenu limité aux documents accessibles au demandeur au moment de la génération.",
-        "Rédigé par un modèle de langage local à partir d'extraits : à relire avant diffusion.",
+        "Montants calculés par le code à partir des fichiers cités, dans leur unité."
+        if answer.tables
+        else "Rédigé par un modèle de langage local à partir d'extraits : à relire avant diffusion.",
     ]
     if unverified:
         limits.append(f"{unverified} élément(s) factuel(s) n'ont pas pu être vérifiés automatiquement.")

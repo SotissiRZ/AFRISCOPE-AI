@@ -18,6 +18,12 @@ MARKDOWN = """# La trésorerie
 - Le solde est de 38 400 000 FCFA. [S1, S2]
 - Un montant douteux\x07 [S1] — **non vérifié** : chiffre absent
 
+## Ventes par mois
+
+| Mois | Ventes | Sur un an |
+|---|---|---|
+| =1+1 | 38 400 000 | +5,0 % |
+
 ## Sources
 
 - [S1] Rapport T1.pdf, p. 2, « 3. Trésorerie »
@@ -43,6 +49,13 @@ def test_excel_has_one_row_per_statement_with_its_sources() -> None:
     assert ("Éléments factuels", "Le solde est de 38 400 000 FCFA.", "S1, S2") in rows
     assert ("Éléments factuels", "Un montant douteux — non vérifié : chiffre absent", "S1") in rows
     assert ("Sources", "Rapport T1.pdf, p. 2, « 3. Trésorerie »", "S1") in rows
+
+
+def test_tables_are_real_tables() -> None:
+    [table] = docx.Document(io.BytesIO(to_docx(MARKDOWN, **LABELS))).tables
+    assert [cell.text for cell in table.rows[0].cells] == ["Mois", "Ventes", "Sur un an"]
+    sheet = openpyxl.load_workbook(io.BytesIO(to_xlsx(MARKDOWN, **LABELS)))["Ventes par mois"]
+    assert [c.value for c in sheet[2]] == ["=1+1", 38_400_000, 0.05] and sheet["A2"].data_type == "s"
 
 
 def test_excel_never_runs_a_formula_found_in_a_document() -> None:

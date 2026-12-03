@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.core.permissions import Actor
-from app.rag.answering import AnswerStatus, Citation, RagAnswer, Statement
+from app.rag.answering import AnswerStatus, Citation, RagAnswer, Statement, Table
 from app.tools.calculation_tools import fold, format_number
 from app.tools.registry import ToolRegistry
 from app.tools.sales_tools import (
@@ -57,14 +57,16 @@ class SalesAnalysis:
     step: dict[str, Any]
 
 
-def is_sales_request(question: str) -> bool:
+def is_sales_request(question: str, *, report: bool = False) -> bool:
     text = fold(question)
-    return bool(_TOPIC.search(text) and _ASKS.search(text)) and not _ELSEWHERE.search(text)
+    return bool(_TOPIC.search(text) and (report or _ASKS.search(text))) and not _ELSEWHERE.search(text)
 
 
-def analyze_sales(tools: ToolRegistry, actor: Actor, question: str) -> SalesAnalysis | None:
-    """None : la demande ne porte pas sur les ventes, ou aucun fichier ne permet d'y répondre."""
-    if not is_sales_request(question):
+def analyze_sales(tools: ToolRegistry, actor: Actor, question: str, *, report: bool = False) -> SalesAnalysis | None:
+    """None : la demande ne porte pas sur les ventes, ou aucun fichier ne permet d'y répondre.
+
+    `report` : `question` est le sujet d'un rapport (« les ventes de mars »)."""
+    if not is_sales_request(question, report=report):
         return None
     call = tools.call(actor, ReadSalesTool.name, {})
     if not call.ok or not call.output:
@@ -229,4 +231,21 @@ def write_sales(table: SalesTable, period: Period, question: str) -> RagAnswer:
         facts=[Statement(text=f"{fact}.", sources=[1], verified=True, issues=[]) for fact in facts],
         citations=[Citation(1, table.chunk_id, table.document_id, table.filename, None, None, None, "")],
         warnings=warnings,
+        tables=_tables(sales, months, period, rankings=subject is None),
     )
+
+
+def _tables(sales: Sales, months: Months, period: Period, *, rankings: bool) -> list[Table]:
+    tables = []
+    if period.length > 1:
+        rows = []
+        for month in period.months:
+            percent = change(sales, months, Period(month, month), 12)
+            rows.append((month_name(month), _amount(months.get(month, Decimal(0))),
+                         "" if percent is None else f"{format_number(percent, signed=True)} %"))
+        tables.append(Table("Ventes par mois", ("Mois", "Ventes", "Sur un an"), tuple(rows)))
+    amount = total(months, period)
+    for label in sales.groups if rankings and amount else ():
+        rows = [(name, _amount(value), f"{format_number(round(value / amount * 100, 1))} %") for name, value in ranking(sales, label, period, 10)]
+        tables.append(Table(f"Ventes par {label}", (label.capitalize(), "Ventes", "Part"), tuple(rows)))
+    return tables
