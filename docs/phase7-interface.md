@@ -7,7 +7,7 @@ documents, assistant et rapports. Installation et lancement : voir le [README](.
 
 | Page | Collaborateur | Responsable de département | Direction générale | Administrateur |
 |---|---|---|---|---|
-| Pilotage (résultats, décisions, échéances des contrats) | | son département | ✅ | |
+| Pilotage (résultats, ventes, décisions, échéances des contrats) | | son département | ✅ | |
 | Assistant | ✅ | ✅ | ✅ | ✅ |
 | Documents | lecture | lecture et import | lecture | lecture, import, suppression |
 | Rapports | | demande et validation | demande et validation | |

@@ -20,6 +20,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 6 | Intelligence métier : analyse des écarts budgétaires | ✅ voir [docs/phase6-analyse.md](docs/phase6-analyse.md) |
 | 7 | Interface web : connexion, rôles, documents, assistant, rapports | ✅ voir [docs/phase7-interface.md](docs/phase7-interface.md) |
 | 8 | Stabilisation : évaluation, sécurité, installation neuve | ✅ voir [docs/phase8-stabilisation.md](docs/phase8-stabilisation.md) |
+| 9 | Rapports validés en Word et Excel | ✅ |
+| 10 | Analyse des ventes : mois, évolution, clients, produits | ✅ voir [docs/phase10-ventes.md](docs/phase10-ventes.md) |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
