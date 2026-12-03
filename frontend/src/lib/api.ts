@@ -49,6 +49,7 @@ export type Profile = {
   email: string;
   role: string;
   organization: string;
+  country: string | null;
   department_id: string | null;
   permissions: string[];
   must_change_password: boolean;

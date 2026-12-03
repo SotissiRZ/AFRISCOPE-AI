@@ -132,7 +132,7 @@ export default function AccountsPage() {
                   <td className="actions">
                     {locked ? null : (
                       <>
-                        <button onClick={() => resetPassword(account)}>Nouveau mot de passe</button>
+                        <button title="Générer un nouveau mot de passe" onClick={() => resetPassword(account)}>Réinitialiser</button>
                         <button onClick={() => change(account.id, { disabled: !disabled })}>
                           {disabled ? "Réactiver" : "Désactiver"}
                         </button>

@@ -31,8 +31,14 @@ const amount = new Intl.NumberFormat("fr-FR");
 const signed = new Intl.NumberFormat("fr-FR", { signDisplay: "exceptZero" });
 
 export const formatDate = (value: string) => date.format(new Date(value));
-export const formatAmount = (value: number) => amount.format(value);
-export const formatSigned = (value: number) => signed.format(value);
+// Espace fine trop serrée dans les tableaux : espace insécable normale.
+const spaced = (text: string) => text.replaceAll("\u202f", "\u00a0");
+export const formatAmount = (value: number) => spaced(amount.format(value));
+export const formatSigned = (value: number) => spaced(signed.format(value));
+
+/** Ni montant ni ponctuation française coupés en fin de ligne. */
+export const typeset = (text: string) =>
+  text.replace(/([0-9]) (?=[0-9]{3})/g, "$1\u00a0").replace(/ (?=[%;:?!»])/g, "\u00a0").replace(/« /g, "«\u00a0");
 
 export const documentUrl = (id: string, page?: number | null) =>
   `/api/documents/${id}/file${page ? `#page=${page}` : ""}`;

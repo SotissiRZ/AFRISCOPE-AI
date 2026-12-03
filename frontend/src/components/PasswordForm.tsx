@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useSWRConfig } from "swr";
+import { AfricaMap } from "@/components/AfricaMap";
 import { api, errorMessage, type Profile } from "@/lib/api";
 
 export function PasswordForm() {
@@ -27,7 +28,8 @@ export function PasswordForm() {
 
   return (
     <main className="login">
-      <form className="panel" method="post" onSubmit={submit}>
+      <AfricaMap />
+      <form method="post" onSubmit={submit}>
         <h1>Choisissez votre mot de passe</h1>
         <p className="muted">Le mot de passe provisoire ne sert qu&apos;une fois. 12 caractères au moins.</p>
         <label htmlFor="current">Mot de passe provisoire</label>

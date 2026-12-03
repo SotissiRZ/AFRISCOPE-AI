@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { AfricaMap } from "@/components/AfricaMap";
+import { Logo } from "@/components/Logo";
 import { api, errorMessage } from "@/lib/api";
 
 export default function LoginPage() {
@@ -24,9 +26,10 @@ export default function LoginPage() {
 
   return (
     <main className="login">
-      <form className="panel" method="post" onSubmit={submit}>
-        <h1>AfriScope AI</h1>
-        <p className="muted">Connectez-vous à l&apos;espace de votre entreprise.</p>
+      <AfricaMap />
+      <form method="post" onSubmit={submit}>
+        <p className="brand"><Logo size={56} /> AfriScope</p>
+        <h1>L&apos;intelligence opérationnelle des entreprises africaines</h1>
         <label htmlFor="email">Adresse e-mail</label>
         <input id="email" name="email" type="email" autoComplete="username" required autoFocus />
         <label htmlFor="password">Mot de passe</label>
