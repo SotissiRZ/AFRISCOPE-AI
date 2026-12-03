@@ -346,3 +346,37 @@ def test_interrupted_work_is_closed_at_startup(api: Api) -> None:
     conversation = manager.get(path).json()
     assert conversation["pending"] is False and "redémarré" in conversation["messages"][-1]["content"]
     assert "error" in {d["status"] for d in manager.get("/api/documents").json()}
+
+
+def test_deadlines_follow_the_analysis_scope(api: Api) -> None:
+    from tests.test_deadline_tools import TABLE
+    from tests.test_finance_tools import budget_document
+
+    budget_document(api.session, api.org, content=TABLE)
+    path = "/api/analytics/deadlines"
+    assert [line["notice_by"] for line in api.login(RoleName.EXECUTIVE).get(path).json()] == ["2026-03-31", None]
+    assert api.login(RoleName.EXECUTIVE, make_org(api.session, "Autre")).get(path).json() == []
+    assert api.login(RoleName.EMPLOYEE).get(path).status_code == 403
+
+
+# --- Journal d'audit ---
+
+
+def test_audit_log_is_for_administrators_of_the_organization(api: Api) -> None:
+    api.login(RoleName.EXECUTIVE, make_org(api.session, "Autre"))
+    entries = api.login(RoleName.ORGANIZATION_ADMIN).get("/api/audit").json()
+    assert [entry["action"] for entry in entries] == ["auth.login"] and entries[0]["email"]
+    assert api.login(RoleName.EXECUTIVE).get("/api/audit").status_code == 403
+
+
+def test_company_details_are_edited_by_its_administrator_only(api: Api) -> None:
+    other = make_org(api.session, "Autre")
+    admin = api.login(RoleName.ORGANIZATION_ADMIN)
+    body = {"name": " Sahel Textile ", "country": "Mali", "industry": ""}
+    assert admin.put("/api/organization", json=body).status_code == 204
+    assert admin.get("/api/organization").json() == {"name": "Sahel Textile", "country": "Mali", "industry": None}
+    assert admin.get("/api/auth/me").json()["organization"] == "Sahel Textile"
+    assert admin.put("/api/organization", json={"name": " "}).status_code == 422
+    api.session.refresh(other)
+    assert other.name == "Autre"
+    assert api.login(RoleName.EXECUTIVE).put("/api/organization", json=body).status_code == 403
