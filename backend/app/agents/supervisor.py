@@ -66,6 +66,7 @@ ABOUT_MESSAGE = (
     "Je réponds aux questions sur les documents de votre entreprise, en citant la source de chaque "
     "information. Je peux aussi :\n"
     "- comparer le budget et le réalisé ;\n"
+    "- calculer vos ventes par mois, client ou produit, à partir d'un fichier importé ;\n"
     "- rédiger une note ou une synthèse, soumise à la validation d'une personne habilitée.\n"
     "Je ne consulte que les documents auxquels votre compte a accès, et je n'exécute aucune action."
 )

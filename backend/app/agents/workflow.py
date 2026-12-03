@@ -1,6 +1,7 @@
 """Workflow orchestré avec LangGraph (cahier des charges 6.3, phase 5).
 
     START ─► supervise ─┬─(hors périmètre)──────────────────────────► refuse ─┐
+                        ├─(ventes calculées)───────────────────────────────────┤
                         ├─(analyse)─► analyze ─┬─(écarts calculés)─────────────┤
                         │                      └─(aucun tableau adapté)─► retrieve
                         └─► retrieve ─┬─(sous le seuil)──────────► abstain ──┤
@@ -37,6 +38,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
 
 from app.agents.finance_agent import analyze_budget
+from app.agents.sales_agent import analyze_sales
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
 from app.agents.reporting_agent import ReportDraft, draft_report
 from app.agents.supervisor import ABOUT_MESSAGE, OUT_OF_SCOPE_MESSAGE, Intent, classify
@@ -148,6 +150,9 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
     ctx = runtime.context
     if not ctx.use_supervisor:
         return {"intent": Intent.QUESTION.value, "trace": [{"step": "supervision", "intent": "question", "source": "disabled"}]}
+    if sales := analyze_sales(ctx.tools, ctx.actor, state["question"]):
+        step = {"step": "supervision", "intent": Intent.ANALYSIS.value, "source": "rule"}
+        return {"intent": Intent.ANALYSIS.value, "answer": sales.answer, "trace": [step, sales.step]}
     routing = classify(ctx.model, state["question"])
     intent, notices = routing.intent, []
     step: dict[str, Any] = {
@@ -340,6 +345,8 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 
 
 def after_supervise(state: WorkflowState) -> str:
+    if "answer" in state:  # ventes déjà calculées
+        return "finalize"
     return {Intent.OUT_OF_SCOPE: "refuse", Intent.ABOUT: "refuse", Intent.ANALYSIS: "analyze"}.get(Intent(state["intent"]), "retrieve")
 
 
@@ -377,7 +384,7 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph.add_node("request_validation", request_validation)
     graph.add_node("finalize", finalize)
     graph.add_edge(START, "supervise")
-    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse", "analyze"])
+    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse", "analyze", "finalize"])
     graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "finalize"])
     graph.add_edge("refuse", "finalize")
     graph.add_conditional_edges("retrieve", after_retrieve, ["abstain", "generate", "finalize"])

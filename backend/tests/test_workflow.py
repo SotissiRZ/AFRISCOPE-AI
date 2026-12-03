@@ -64,6 +64,7 @@ def test_graph_declares_the_expected_transitions() -> None:
         ("supervise", "retrieve"),
         ("supervise", "refuse"),
         ("supervise", "analyze"),
+        ("supervise", "finalize"),
         ("analyze", "retrieve"),
         ("analyze", "finalize"),
         ("refuse", "finalize"),

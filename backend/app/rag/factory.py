@@ -13,6 +13,7 @@ from app.rag.llm import ChatModel, OllamaChatModel
 from app.rag.retrieval import HybridRetriever
 from app.tools.finance_tools import BudgetReader, BudgetVarianceTool, ListBudgetTablesTool
 from app.tools.registry import ToolRegistry
+from app.tools.sales_tools import ReadSalesTool, SalesReader
 from app.services.report_service import ReportService
 from app.services.storage import LocalFileStorage
 from app.tools.search_tools import SearchDocumentsTool
@@ -86,6 +87,7 @@ def build_assistant_workflow(
                 SearchDocumentsTool(retriever, top_k=settings.rag_top_k),
                 ListBudgetTablesTool(budgets),
                 BudgetVarianceTool(budgets),
+                ReadSalesTool(SalesReader(session, settings.storage_dir)),
             ]
         ),
         model or build_chat_model(settings),
