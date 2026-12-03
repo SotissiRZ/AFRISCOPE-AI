@@ -309,6 +309,8 @@ def test_report_is_validated_by_another_person(api: Api) -> None:
 
     assert executive.post(decision, json={"approve": True, "comment": "Conforme."}).status_code == 204
     assert executive.post(decision, json={"approve": False}).status_code == 404  # une seule décision
+    *_, requested, decided = manager.get(f"/api/conversations/{asked.json()['id']}").json()["messages"]
+    assert requested["details"]["status"] == "answered" and "validé" in decided["content"]
     [report] = manager.get("/api/reports").json()
     assert (report["status"], report["comment"]) == ("validated", "Conforme.")
     assert manager.get(f"/api/reports/{report['id']}").json()["markdown"].startswith("# Le chiffre")

@@ -82,7 +82,9 @@ def _details(answer: RagAnswer) -> dict:
             "facts": [asdict(f) for f in answer.facts],
             "deductions": [asdict(d) for d in answer.deductions],
         }
-    if answer.status is not AnswerStatus.AWAITING_VALIDATION:
+    if answer.status is AnswerStatus.AWAITING_VALIDATION:
+        details["execution_id"] = answer.report["execution_id"]
+    else:
         details |= {"contradictions": answer.contradictions, "missing_information": answer.missing_information}
     return details
 
@@ -284,16 +286,17 @@ class ChatService:
         try:
             answer = resume(validator, thread_id, approve=approve, comment=comment)
         except ValidationNotFound:
-            # Points de sauvegarde en mémoire : un redémarrage les a effacés.
+            # Point de sauvegarde disparu (mode en mémoire de `scripts.ask`, par exemple).
             execution.status = ExecutionStatus.FAILED
             execution.execution_trace = execution.execution_trace + [{"step": "validation_lost"}]
             self.session.commit()
             raise PendingReportNotFound(
-                "Le brouillon n'est plus disponible (redémarrage du service) : redemandez le rapport."
+                "Le brouillon n'est plus disponible : redemandez le rapport."
             ) from None
 
         execution.status = ExecutionStatus.SUCCEEDED
         execution.execution_trace = answer.trace
+        self._close_awaiting_message(execution)
         execution.duration_ms = (execution.duration_ms or 0) + int((time.perf_counter() - start) * 1000)
         report = answer.report or {}
         verdict = "validé" if report.get("status") == "validated" else "rejeté"
@@ -309,6 +312,18 @@ class ChatService:
         )
         self.session.commit()
         return answer
+
+    def _close_awaiting_message(self, execution: AgentExecution) -> None:
+        """Le message « en attente de validation » ne l'est plus une fois la décision prise."""
+        message = self.session.scalars(
+            select(Message)
+            .where(
+                Message.conversation_id == execution.conversation_id,
+                Message.details["execution_id"].astext == str(execution.id),
+            )
+        ).first()
+        if message is not None:
+            message.details = message.details | {"status": AnswerStatus.ANSWERED.value}
 
     def _conversation(
         self, actor: Actor, conversation_id: uuid.UUID | None, question: str
