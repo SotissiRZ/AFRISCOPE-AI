@@ -380,3 +380,27 @@ def test_company_details_are_edited_by_its_administrator_only(api: Api) -> None:
     api.session.refresh(other)
     assert other.name == "Autre"
     assert api.login(RoleName.EXECUTIVE).put("/api/organization", json=body).status_code == 403
+
+
+def test_spreadsheet_is_read_in_the_browser_and_downloadable(api: Api) -> None:
+    manager = api.login(RoleName.DEPARTMENT_MANAGER, department=api.department)
+    data = "Poste;Budget;Réalisé\nVentes;100;120\n".encode()
+    document_id = manager.post("/api/documents", files={"file": ("suivi.csv", data, "text/csv")}).json()["id"]
+    api.jobs.run()
+    page = manager.get(f"/api/documents/{document_id}/file")
+    assert "<td>Ventes</td>" in page.text and "default-src 'none'" in page.headers["content-security-policy"]
+    original = manager.get(f"/api/documents/{document_id}/file?original=true")
+    assert original.content == data and original.headers["content-disposition"].startswith("attachment")
+    [table] = manager.get("/api/analytics/budget").json()
+    assert table["filename"] == "suivi.csv" and table["lines"][0]["variance"] == 20
+
+
+def test_contract_found_in_two_files_appears_once(api: Api) -> None:
+    manager = api.login(RoleName.DEPARTMENT_MANAGER, department=api.department)
+    for name, data in [("a.csv", "Fournisseur;Objet;Échéance\nLiaison;Internet;14/02/2027\nLiaison;Téléphone;14/02/2027\n"),
+                       ("b.csv", "Fournisseur;Échéance\nLiaison;2027-02-14\nZinda;2027-03-31\n")]:
+        manager.post("/api/documents", files={"file": (name, data.encode(), "text/csv")})
+    api.jobs.run()
+    deadlines = manager.get("/api/analytics/deadlines").json()
+    assert len(deadlines) in (2, 3)  # selon le fichier le plus récent : jamais quatre
+    assert len({(d["label"], d["document_id"]) for d in deadlines if d["label"] == "Liaison"}) == 1
