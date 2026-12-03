@@ -6,10 +6,12 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Response, UploadFile, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from app.api.deps import CurrentActor, Db, Jobs
 from app.database.models import Classification, Document
+from app.ingestion.preview import PREVIEW_POLICY
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -64,12 +66,19 @@ def upload(
 
 
 @router.get("/{document_id}/file")
-def open_document(document_id: uuid.UUID, actor: CurrentActor, db: Db) -> Response:
-    document, data = DocumentService(db).open(actor, document_id)
+def open_document(document_id: uuid.UUID, actor: CurrentActor, db: Db, original: bool = False) -> Response:
+    """PDF tel quel ; les autres formats en page de lecture, ou en téléchargement (`original`)."""
+    service = DocumentService(db)
+    document, data = service.open(actor, document_id)
+    is_pdf = document.file_type == "pdf"
+    if not is_pdf and not original:
+        return HTMLResponse(service.preview(document, data), headers={"Content-Security-Policy": PREVIEW_POLICY})
     return Response(
         data,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(document.filename)}"},
+        media_type="application/pdf" if is_pdf else "application/octet-stream",
+        headers={
+            "Content-Disposition": f"{'inline' if is_pdf else 'attachment'}; filename*=UTF-8''{quote(document.filename)}"
+        },
     )
 
 

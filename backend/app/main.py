@@ -82,7 +82,7 @@ def create_app() -> FastAPI:
         # visionneuse PDF du navigateur n'accepte pas ces restrictions.
         is_page = response.headers.get("content-type", "").startswith("text/html")
         if is_page and request.url.path not in ("/docs", "/redoc"):
-            response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+            response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         return response
 
     api = APIRouter(prefix="/api")

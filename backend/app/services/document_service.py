@@ -18,9 +18,11 @@ from app.database.models import Classification, Department, Document, Processing
 from app.ingestion.chunking import CHUNKER_VERSION, Chunker, ChunkingConfig
 from app.ingestion.cleaning import clean_document
 from app.ingestion.errors import ExtractionError, IngestionError
-from app.ingestion.extractor import Extractor, PdfExtractor
+from app.ingestion.extractor import Extractor
 from app.ingestion.indexer import replace_chunks
 from app.ingestion.loaders import validate_upload
+from app.ingestion.office import EXTRACTORS
+from app.ingestion.preview import render
 from app.rag.embeddings import Embedder, get_embedder
 from app.services import audit
 from app.services.storage import LocalFileStorage
@@ -67,7 +69,7 @@ class DocumentService:
         self.storage = storage or LocalFileStorage(settings.storage_dir)
         self.max_bytes = settings.max_upload_bytes
         self.max_pages = settings.max_pdf_pages
-        self.extractor = extractor or PdfExtractor()
+        self.extractor = extractor  # imposé par les tests ; sinon choisi selon le format
         self.embedder = embedder or get_embedder()
         # Le découpage compte les tokens avec le tokenizer du modèle d'embedding.
         self.chunker = Chunker(
@@ -195,6 +197,10 @@ class DocumentService:
         self.session.commit()
         return document, data
 
+    def preview(self, document: Document, data: bytes) -> str:
+        """Contenu d'un document autre que PDF, lisible dans le navigateur."""
+        return render(document.filename, self._extractor(document).extract(data))
+
     # --- Suppression --------------------------------------------------------
 
     def delete(self, actor: Actor, document_id: uuid.UUID) -> None:
@@ -214,6 +220,9 @@ class DocumentService:
             log.exception("Fichier du document %s non supprimé", document_id)
 
     # --- Interne ------------------------------------------------------------
+
+    def _extractor(self, document: Document) -> Extractor:
+        return self.extractor or EXTRACTORS[document.file_type]
 
     def _get_scoped(self, actor: Actor, document_id: uuid.UUID) -> Document:
         document = self.session.scalars(
@@ -252,10 +261,12 @@ class DocumentService:
         document.error_message = None
         self.session.commit()
         try:
-            extracted = clean_document(self.extractor.extract(data))
+            extracted = clean_document(self._extractor(document).extract(data))
             if not extracted.elements:
                 raise ExtractionError(
                     "Aucun texte exploitable : PDF probablement numérisé (OCR non disponible)."
+                    if document.file_type == "pdf"
+                    else "Ce fichier ne contient aucun texte."
                 )
             chunks = self.chunker.split(extracted.elements)
             if not chunks:
