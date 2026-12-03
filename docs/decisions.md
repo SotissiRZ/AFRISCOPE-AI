@@ -57,16 +57,19 @@ hybride atteint déjà Recall@3 = 0,97 et Recall@5 = 1,00. Un cross-encoder ajou
 environ 1 Go de RAM et plusieurs secondes par question sur CPU, sans gain mesurable.
 À réévaluer sur un corpus réel plus volumineux, avec `scripts.evaluate_rag`.
 
-### 4. Agent de recherche — à réévaluer sur le corpus réel
+### 4. Agent de recherche et variabilité de la génération
 
-Sur le corpus de démonstration, l'agent ne fait pas mieux que la chaîne RAG simple
-(voir [phase4-agent.md](phase4-agent.md)). Deux mesures restent à faire :
+Mesuré sur 28 questions (voir [phase4-agent.md](phase4-agent.md)) : l'agent ne fait pas
+mieux que la chaîne RAG simple sur ce corpus. Il reste à le réévaluer sur un corpus plus
+volumineux, où une question composée disperse ses réponses.
 
-- les 24 questions simples, dont les questions sans réponse (`--jeu simple`, ~1 h 30) ;
-- un corpus plus volumineux, où une question composée disperse ses réponses.
-
-Si l'agent n'y gagne toujours rien, la phase 5 devra le justifier autrement (choix entre
-recherche documentaire et outils de calcul) plutôt que par la recherche seule.
+La mesure a révélé un autre point : avec `LLM_TEMPERATURE=0.1`, `qwen3:4b` s'abstient
+parfois à tort alors qu'il a les bons passages (2 fois sur 24, non reproduit en rejouant).
+Options à trancher :
+- température 0 et graine fixe (`seed` d'Ollama) : évaluations reproductibles, mais une
+  abstention à tort se répéterait alors à chaque fois sur la même question ;
+- relancer la génération une fois quand le modèle s'abstient alors que la similarité
+  dépasse nettement le seuil : coûte une génération de plus (~60 s) dans ce cas seulement.
 
 ### 5. Limites d'import
 

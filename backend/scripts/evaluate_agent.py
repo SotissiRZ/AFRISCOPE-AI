@@ -56,6 +56,7 @@ def run_one(system, actor, question: EvalQuestion, parts: list[set]) -> dict:
         "kind": question.kind.value,
         "parts": len(parts),
         "status": answer.status.value,
+        "reason": answer.reason,  # distingue une abstention du modèle d'une sortie vide
         "correct": is_correct(
             answerable=question.answerable,
             answered=answer.status is AnswerStatus.ANSWERED,

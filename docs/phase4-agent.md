@@ -118,28 +118,49 @@ documents ; le motif du modèle (120 caractères au plus) peut en paraphraser un
 
 ## Mesures (corpus de démonstration, 2026-12-02)
 
-`qwen3:4b` sur CPU, compte `daf` de chaque organisation. Quatre questions en deux parties,
-chaque partie dans un document ou une section différente (`COMPOSITE_QUESTIONS`).
-Résultats bruts : `data/evaluation/agent_20261202_2244.json`.
+`qwen3:4b` sur CPU, compte `daf` de chaque organisation, 28 questions :
+- les 24 questions de la phase 3 : 18 avec réponse, 3 dont l'information n'existe pas,
+  3 dont l'information n'existe que chez l'autre organisation ;
+- 4 questions en deux parties, chaque partie dans un document ou une section différente
+  (`COMPOSITE_QUESTIONS`).
 
-| Système | Exactitude | Couverture du contexte | Décisions | Durée moyenne |
-|---|---|---|---|---|
-| Chaîne RAG simple | 4/4 | 1,00 | 0 | 133 s |
-| Agent | 4/4 | 1,00 | 1,0 (toujours « répondre ») | 114 s |
+Résultats bruts : `data/evaluation/agent_20261202_2244.json` (questions composées) et
+`data/evaluation/agent_20261202_2326.json` (questions simples).
 
-- **Exactitude** : réponse appuyée par une citation pertinente pour chaque partie.
+| Système | Questions simples | Questions composées | Couverture du contexte | Décisions moy. | Durée moy. (simples) |
+|---|---|---|---|---|---|
+| Chaîne RAG simple | 22/24 | 4/4 | 1,00 | 0 | 70 s |
+| Agent | 24/24 | 4/4 | 1,00 | 0,9 | 76 s |
+
+- **Exactitude** : réponse appuyée par une citation pertinente pour chaque partie, ou
+  abstention quand l'information est absente.
 - **Couverture du contexte** : part des parties dont un passage pertinent a été transmis
   au modèle.
+
+Arrêts de l'agent : `ready` 26 fois, `insufficient_evidence` 2 fois (questions écartées
+par le seuil, sans appel au LLM). Il n'a jamais relancé de recherche ni abandonné : les
+quatre abstentions dans la zone grise du seuil viennent de la génération finale.
+
+### Les deux échecs de la chaîne simple ne se reproduisent pas
+
+La chaîne simple s'est abstenue à tort sur « Quel est le solde de trésorerie au
+31 mars 2026 ? » et « Le risque de change est-il important ? », alors que les bons
+passages lui avaient été transmis. Rejouées trois fois chacune, avec 4 puis 3 passages,
+les deux questions obtiennent chaque fois une réponse correcte.
+
+L'écart ne vient donc ni des décisions de l'agent, ni du nombre de passages : il vient de
+la **variabilité du modèle**. Avec une température de 0,1, `qwen3:4b` s'abstient parfois à
+tort (2 fois sur 24 ici). Le motif de ces abstentions n'a pas été enregistré ; le script
+l'enregistre désormais (`reason`), pour distinguer un refus du modèle d'une sortie vide.
 
 ### Lecture
 
 1. **L'agent n'apporte pas de gain mesurable sur ce corpus.** La recherche hybride
-   initiale couvre déjà les deux parties des quatre questions : l'agent décide chaque fois
-   de répondre, sans nouvelle recherche.
-2. **L'écart de durée ne prouve rien.** L'agent transmet 3 passages à la réponse finale
-   (contre 4), donc une génération plus courte qui compense sa décision (30 à 60 s).
-   C'est une explication probable, pas une mesure : le script n'enregistre pas la durée de
-   chaque étape. Sur quatre questions, l'écart reste dans le bruit.
+   initiale couvre déjà toutes les parties de toutes les questions : l'agent décide
+   chaque fois de répondre, sans nouvelle recherche. Sa décision coûte 30 à 60 s.
+2. **L'écart 24/24 contre 22/24 est du bruit**, comme le montre la répétition ci-dessus.
+   Départager les deux systèmes demanderait plusieurs passages par question, ou une
+   génération reproductible (température 0 et graine fixe).
 3. **Le corpus est trop petit pour départager.** 26 passages au total : une recherche de
    3 ou 4 passages en couvre une grande part. L'agent n'aurait d'intérêt que sur un corpus
    où une question composée disperse ses réponses au-delà des premiers résultats.
@@ -151,6 +172,5 @@ s'ils apportent une amélioration mesurable »), **la chaîne RAG simple reste l
 comportement par défaut**. L'agent reste disponible (`--agent`) et sert de base à la
 phase 5. À réévaluer sur le corpus réel avec `scripts.evaluate_agent`.
 
-Non mesuré à ce stade : les 24 questions simples de la phase 3, dont les 6 sans réponse
-(environ 1 h 30 sur CPU, `--jeu simple`). Elles diraient si l'agent abstient mieux ou moins
-bien que la chaîne simple dans la zone grise du seuil.
+Constat à traiter, indépendant de l'agent : environ une abstention à tort sur douze
+questions, due à la variabilité de la génération (voir [decisions.md](decisions.md)).
