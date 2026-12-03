@@ -6,10 +6,11 @@ permission d'analyse transversale.
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import Field
-from sqlalchemy import ColumnElement, and_, select, true
+from sqlalchemy import ColumnElement, Row, and_, select, true
 from sqlalchemy.orm import Session
 
 from app.core.access import access_clause
@@ -58,30 +59,34 @@ def analytics_scope(actor: Actor) -> ColumnElement[bool]:
     raise PermissionDenied("Permission d'analyse requise.")
 
 
+def table_chunks(session: Session, actor: Actor) -> Sequence[Row[tuple[DocumentChunk, str]]]:
+    """Passages contenant un tableau que l'utilisateur peut analyser, documents récents d'abord."""
+    return session.execute(
+        select(DocumentChunk, Document.filename)
+        .join(
+            Document,
+            and_(
+                Document.id == DocumentChunk.document_id,
+                Document.organization_id == DocumentChunk.organization_id,
+            ),
+        )
+        .where(
+            access_clause(actor, DocumentChunk),
+            analytics_scope(actor),
+            Document.processing_status == ProcessingStatus.INDEXED,
+            DocumentChunk.extra_metadata["has_table"].as_boolean(),
+        )
+        .order_by(Document.created_at.desc(), Document.id, DocumentChunk.chunk_index)
+        .limit(MAX_TABLE_CHUNKS)
+    ).all()
+
+
 class BudgetReader:
     def __init__(self, session: Session) -> None:
         self.session = session
 
     def tables(self, actor: Actor) -> list[BudgetTable]:
-        rows = self.session.execute(
-            select(DocumentChunk, Document.filename)
-            .join(
-                Document,
-                and_(
-                    Document.id == DocumentChunk.document_id,
-                    Document.organization_id == DocumentChunk.organization_id,
-                ),
-            )
-            .where(
-                access_clause(actor, DocumentChunk),
-                analytics_scope(actor),
-                Document.processing_status == ProcessingStatus.INDEXED,
-                DocumentChunk.extra_metadata["has_table"].as_boolean(),
-            )
-            .order_by(Document.created_at.desc(), Document.id, DocumentChunk.chunk_index)
-            .limit(MAX_TABLE_CHUNKS)
-        ).all()
-
+        rows = table_chunks(self.session, actor)
         tables: list[BudgetTable] = []
         previous: tuple[DocumentChunk, ParsedTable] | None = None  # dernier tableau du passage précédent
         for chunk, filename in rows:

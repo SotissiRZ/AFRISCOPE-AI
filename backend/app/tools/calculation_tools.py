@@ -85,11 +85,14 @@ class BudgetLine:
         return variance_percent(self.budget, self.actual)
 
     @property
+    def is_income(self) -> bool:
+        return _INCOME.match(fold(self.label)) is not None
+
+    @property
     def assessment(self) -> Assessment:
         if self.variance == 0:
             return Assessment.ON_BUDGET
-        is_income = _INCOME.match(fold(self.label)) is not None
-        return Assessment.FAVORABLE if (self.variance > 0) == is_income else Assessment.UNFAVORABLE
+        return Assessment.FAVORABLE if (self.variance > 0) == self.is_income else Assessment.UNFAVORABLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +111,7 @@ def _cells(line: str) -> tuple[str, ...]:
     return tuple(c.strip().replace("\\|", "|") for c in _CELL_SEPARATOR.split(line.strip())[1:-1])
 
 
-def _markdown_tables(content: str) -> list[list[tuple[str, ...]]]:
+def markdown_tables(content: str) -> list[list[tuple[str, ...]]]:
     tables: list[list[tuple[str, ...]]] = []
     current: list[tuple[str, ...]] = []
     for line in [*content.splitlines(), ""]:
@@ -121,7 +124,7 @@ def _markdown_tables(content: str) -> list[list[tuple[str, ...]]]:
     return [t for t in tables if len(t) > 2 and all(set(c) <= {"-", ":"} for c in t[1])]
 
 
-def _columns(header: tuple[str, ...], pattern: str, *, variance: bool = False) -> list[int]:
+def find_columns(header: tuple[str, ...], pattern: str, *, variance: bool = False) -> list[int]:
     found = []
     for index, name in enumerate(map(fold, header)):
         if index and re.search(pattern, name) and (("ecart" in name) == variance):
@@ -135,7 +138,7 @@ def _check_stated(row: tuple[str, ...], header: tuple[str, ...], line: BudgetLin
     Les valeurs absolues seules sont comparées : certains documents écrivent budget − réalisé.
     """
     issues = []
-    for index in _columns(header, "ecart", variance=True):
+    for index in find_columns(header, "ecart", variance=True):
         stated = parse_number(row[index])
         is_percent = "%" in header[index] or "%" in row[index]
         computed = line.percent if is_percent else line.variance
@@ -151,9 +154,9 @@ def _check_stated(row: tuple[str, ...], header: tuple[str, ...], line: BudgetLin
 def parse_budget_tables(content: str) -> list[ParsedTable]:
     """Tableaux du passage ayant exactement une colonne de budget et une de réalisé."""
     parsed = []
-    for header, _, *rows in _markdown_tables(content):
-        budget = _columns(header, r"\bbudget|\bprevu|\bprevision")
-        actual = _columns(header, r"\brealis|\breel\b")
+    for header, _, *rows in markdown_tables(content):
+        budget = find_columns(header, r"\bbudget|\bprevu|\bprevision")
+        actual = find_columns(header, r"\brealis|\breel\b")
         if len(budget) != 1 or len(actual) != 1 or budget == actual:
             continue
         lines, unreadable = [], []
