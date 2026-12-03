@@ -14,7 +14,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 2 | Ingestion PDF : validation, extraction, nettoyage, découpage, indexation | ✅ |
 | 3 | RAG sourcé : recherche hybride, réponses citées, abstention | ✅ voir [docs/phase3-rag.md](docs/phase3-rag.md) |
 | 4 | Premier agent : outil de recherche, état, limites, conditions d'arrêt | ✅ voir [docs/phase4-agent.md](docs/phase4-agent.md) |
-| 5–8 | Orchestration, métier, interface, stabilisation | ⏳ |
+| 5 | Orchestration LangGraph : superviseur, vérification, rapports, validation humaine | ✅ voir [docs/phase5-orchestration.md](docs/phase5-orchestration.md) |
+| 6–8 | Métier, interface, stabilisation | ⏳ |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
@@ -62,7 +63,7 @@ ollama pull qwen3:4b                                  # ~2,5 Go
 ## Données de démonstration
 
 Deux organisations fictives (Kora Négoce SARL, Baobab Agro-Industries SA), chacune avec
-un département Finance, trois comptes et trois documents financiers indexés :
+un département Finance, quatre comptes et trois documents financiers indexés :
 
 ```powershell
 cd backend
@@ -70,7 +71,8 @@ cd backend
 .venv\Scripts\python -m scripts.seed_demo --reset  # repart de zéro
 ```
 
-Poser une question (comptes : `daf`, `collaborateur`, `admin`) :
+Poser une question (comptes : `daf`, `collaborateur`, `admin`, `dg` pour la direction
+générale) :
 
 ```powershell
 .venv\Scripts\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
@@ -79,7 +81,15 @@ Poser une question (comptes : `daf`, `collaborateur`, `admin`) :
 # Agent de recherche (phase 4) : affiche ses étapes et décisions
 .venv\Scripts\python -m scripts.ask --org kora --agent "Quel est le solde de trésorerie et qui approuve un achat de 3 millions ?"
 .venv\Scripts\python -m scripts.evaluate_agent --jeu composite   # RAG simple contre agent
+
+# Workflow LangGraph (phase 5) : superviseur, vérification, rapport validé par la direction
+.venv\Scripts\python -m scripts.ask --org kora --mode workflow "Quel est le solde de trésorerie au 31 mars 2026 ?"
+.venv\Scripts\python -m scripts.ask --org kora --mode workflow --validateur dg "Rédige une note sur la trésorerie"
+.venv\Scripts\python -m scripts.evaluate_routing   # exactitude du superviseur
 ```
+
+Un rapport validé est enregistré dans `data/reports/<organisation>/`. Rien n'est envoyé
+ni diffusé automatiquement.
 
 ## Pipeline d'ingestion
 

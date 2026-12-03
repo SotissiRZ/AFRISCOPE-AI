@@ -1,6 +1,6 @@
 # Décisions techniques et points ouverts
 
-Mis à jour à la fin de la phase 4 (2026-12-02).
+Mis à jour à la fin de la phase 5 (2026-12-03).
 
 ## Décisions prises
 
@@ -24,6 +24,13 @@ Mis à jour à la fin de la phase 4 (2026-12-02).
 | Choix d'action | Sortie JSON contrainte (`anyOf`, une forme par action) plutôt que l'appel d'outils natif | Aucune action hors liste possible, même avec un modèle de 4B ; même mécanisme que la phase 3 |
 | Longueurs générées | Plafonnées dans le schéma (`maxLength`), pas seulement dans le prompt | Mesuré : la consigne seule laissait `qwen3:4b` écrire 300 tokens (120 s) avant de décider |
 | Comportement par défaut | Chaîne RAG simple ; agent en option (`--agent`) | Mesuré : 4/4 pour les deux sur les questions en deux parties, l'agent n'apporte rien sur ce corpus (cahier, section 13) |
+| Orchestration | LangGraph 1.2 (MIT), sans LangChain ; traçage LangSmith désactivé | Interruption et reprise pour la validation humaine, embranchements explicites ; les appels au modèle restent ceux du projet |
+| Identité dans le graphe | Dans le contexte d'exécution, jamais dans l'état sauvegardé | Un point de sauvegarde ne peut ni révéler ni changer qui agit |
+| Superviseur | Intention dans une énumération fermée ; en cas de doute ou de panne : question | Mesuré : 62/65 ; aucune erreur ne déclenche d'action (aucun outil d'action n'existe) |
+| Relance de la génération | Une fois au plus, si abstention avec un passage ≥ 0,83 ou sortie vide | Corrige l'abstention aléatoire de la phase 4 sans coût pour les autres questions |
+| Rapports | Mis en forme sans LLM à partir d'une réponse vérifiée ; jamais à partir d'une abstention | Aucun fait nouveau introduit après la vérification |
+| Validation humaine | Droits du validateur, organisation et accès à toutes les sources vérifiés **avant** la reprise du graphe | LangGraph conserve une valeur de reprise même si le nœud échoue ensuite (faille trouvée en test) |
+| Points de sauvegarde | En mémoire, types relus sur liste fermée ; PostgreSQL en phase 7 | Pas d'API ni de file d'attente avant la phase 7 ; un redémarrage fait échouer proprement les validations en attente |
 
 ## Points à trancher
 
@@ -65,17 +72,35 @@ volumineux, où une question composée disperse ses réponses.
 
 La mesure a révélé un autre point : avec `LLM_TEMPERATURE=0.1`, `qwen3:4b` s'abstient
 parfois à tort alors qu'il a les bons passages (2 fois sur 24, non reproduit en rejouant).
-Options à trancher :
+Options envisagées :
 - température 0 et graine fixe (`seed` d'Ollama) : évaluations reproductibles, mais une
   abstention à tort se répéterait alors à chaque fois sur la même question ;
 - relancer la génération une fois quand le modèle s'abstient alors que la similarité
-  dépasse nettement le seuil : coûte une génération de plus (~60 s) dans ce cas seulement.
+  dépasse nettement le seuil : coûte une génération de plus dans ce cas seulement.
 
-### 5. Limites d'import
+**Phase 5** : la relance est implémentée dans le workflow (agent de vérification). Son
+effet reste à mesurer sur les 28 questions. La même variance touche le superviseur (une
+demande classée différemment d'un passage à l'autre) : une température nulle pour le
+seul classement est à essayer.
+
+### 5. Validation de ses propres rapports (principe des quatre yeux)
+
+Le responsable de département a `reports:create` et `reports:validate` : il peut
+aujourd'hui valider un rapport qu'il a lui-même demandé. Le cahier des charges exige
+une validation humaine, sans dire par qui. Options :
+- interdire au demandeur de valider son rapport (une ligne dans `ReportService`) : il
+  faut alors au moins deux validateurs par organisation ;
+- l'autoriser mais le signaler dans l'audit, pour les petites structures où le DAF est
+  le seul responsable.
+
+Les données de démonstration ont un compte `dg` (direction générale) pour montrer une
+validation par une autre personne.
+
+### 6. Limites d'import
 
 Valeurs par défaut : 50 Mo et 1000 pages par fichier (`MAX_UPLOAD_MB`, `MAX_PDF_PAGES`).
 
-### 6. Comportements à connaître
+### 7. Comportements à connaître
 
 - Si une réindexation échoue, les anciens passages sont conservés et le document passe
   en `error`. La recherche n'interroge que les documents `indexed`.
