@@ -133,13 +133,13 @@ def report_chat(db_session: Session, tmp_path):
 def test_report_goes_through_human_validation(db_session: Session, tmp_path) -> None:
     from app.database.models import Report, ReportStatus
 
-    chat, requester, validator, _ = report_chat(db_session, tmp_path)
+    chat, requester, validator, org = report_chat(db_session, tmp_path)
     draft, conversation_id = chat.ask(requester, "Rédige une note sur le chiffre d'affaires")
     assert draft.status is AnswerStatus.AWAITING_VALIDATION
     execution_id = draft.report["execution_id"]
     execution = db_session.get(AgentExecution, execution_id)
     assert execution.status is ExecutionStatus.AWAITING_VALIDATION
-    assert db_session.scalars(select(Report)).all() == []
+    assert db_session.scalars(select(Report).where(Report.organization_id == org.id)).all() == []
 
     final = chat.decide_report(validator, execution.id, approve=True, comment="Bon pour diffusion.")
 
@@ -153,7 +153,9 @@ def test_report_goes_through_human_validation(db_session: Session, tmp_path) -> 
         select(Message.content).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
     ).all()
     assert messages[-1] == "Rapport « Le chiffre d'affaires » validé : Bon pour diffusion."
-    assert "report.validated" in db_session.scalars(select(AuditLog.action)).all()
+    assert "report.validated" in db_session.scalars(
+        select(AuditLog.action).where(AuditLog.organization_id == org.id)
+    ).all()
 
 
 def test_report_decision_requires_an_authorized_validator(db_session: Session, tmp_path) -> None:
