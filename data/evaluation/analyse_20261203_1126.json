@@ -1,0 +1,110 @@
+[
+ {
+  "organization": "kora",
+  "request": "Quels postes dépassent le budget du premier trimestre ?",
+  "expected": [],
+  "obtained": [],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 29.75
+ },
+ {
+  "organization": "kora",
+  "request": "Compare le budget et le réalisé du T1 2026.",
+  "expected": [],
+  "obtained": [],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 9.96
+ },
+ {
+  "organization": "kora",
+  "request": "Calcule l'écart budgétaire sur le transport et le carburant.",
+  "expected": [
+   "Transport et carburant"
+  ],
+  "obtained": [
+   "Transport et carburant"
+  ],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 7.05
+ },
+ {
+  "organization": "kora",
+  "request": "Quel est l'écart entre le budget et le réalisé pour le marketing et les loyers ?",
+  "expected": [
+   "Marketing",
+   "Loyers"
+  ],
+  "obtained": [
+   "Marketing",
+   "Loyers"
+  ],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 6.69
+ },
+ {
+  "organization": "kora",
+  "request": "Calcule l'écart budgétaire de la maintenance.",
+  "expected": null,
+  "obtained": null,
+  "reason": "not_in_tables",
+  "correct": true,
+  "duration_s": 4.33
+ },
+ {
+  "organization": "baobab",
+  "request": "Avons-nous respecté le budget ce trimestre ?",
+  "expected": [],
+  "obtained": [],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 14.9
+ },
+ {
+  "organization": "baobab",
+  "request": "De combien la maintenance dépasse-t-elle le budget, en pourcentage ?",
+  "expected": [
+   "Maintenance"
+  ],
+  "obtained": [
+   "Maintenance"
+  ],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 7.24
+ },
+ {
+  "organization": "baobab",
+  "request": "Calcule l'écart entre le chiffre d'affaires prévu et réalisé.",
+  "expected": [
+   "Chiffre d'affaires"
+  ],
+  "obtained": [
+   "Chiffre d'affaires"
+  ],
+  "reason": "computed",
+  "correct": true,
+  "duration_s": 8.53
+ },
+ {
+  "organization": "baobab",
+  "request": "Calcule l'écart budgétaire du marketing.",
+  "expected": null,
+  "obtained": null,
+  "reason": "not_in_tables",
+  "correct": true,
+  "duration_s": 6.96
+ },
+ {
+  "organization": "baobab",
+  "request": "Compare le budget et le réalisé du quatrième trimestre 2024.",
+  "expected": null,
+  "obtained": null,
+  "reason": "not_in_tables",
+  "correct": true,
+  "duration_s": 8.04
+ }
+]
