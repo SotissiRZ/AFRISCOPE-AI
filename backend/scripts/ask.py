@@ -5,9 +5,14 @@ Usage (depuis backend/) :
     .venv\\Scripts\\python -m scripts.ask --org baobab --compte collaborateur "Quel est le seuil d'appel d'offres ?"
     .venv\\Scripts\\python -m scripts.ask --org kora --agent "Quel est le solde de trésorerie et qui approuve un achat de 3 millions ?"
     .venv\\Scripts\\python -m scripts.ask --org kora --mode workflow "Quel est le solde de trésorerie au 31 mars 2026 ?"
+    .venv\\Scripts\\python -m scripts.ask --org kora --mode workflow --validateur dg "Rédige une note sur la trésorerie"
 
 Les droits du compte s'appliquent : « collaborateur » ne voit pas les documents
 confidentiels. Chaque question est journalisée comme depuis l'interface.
+
+Un rapport demandé en mode workflow attend une validation humaine. Les points de
+sauvegarde du graphe sont en mémoire : la décision se prend dans la même exécution,
+par le compte --validateur (décision demandée au clavier si --decision est absent).
 """
 
 import argparse
@@ -15,12 +20,12 @@ import sys
 
 from sqlalchemy import select
 
-from app.core.permissions import Actor
+from app.core.permissions import Actor, PermissionDenied
 from app.database.connection import get_session_factory
 from app.database.models import Role, User
 from app.rag.answering import AnswerStatus, RagAnswer
 from app.rag.factory import build_assistant_workflow, build_knowledge_agent, build_rag_pipeline
-from app.services.chat_service import ChatService
+from app.services.chat_service import ChatService, PendingReportNotFound
 from scripts.demo_corpus import ORGANIZATIONS
 from scripts.seed_demo import ACCOUNTS
 
@@ -64,12 +69,23 @@ def _print_agent_steps(answer: RagAnswer) -> None:
                   + (f" ({step['reason']})" if step.get("reason") else "") + f" ({step['duration_s']:.0f} s)")
         elif kind == "review":
             print(f"  [vérification] {step['verdict']} : {step['reason']}")
+        elif kind == "supervision":
+            print(f"  [superviseur] {step['intent']} ({step['source']}, {step.get('duration_s', 0):.1f} s)")
+        elif kind == "report_draft":
+            print(f"  [brouillon] « {step['title']} », {step['citations']} source(s), "
+                  f"{step['unverified_facts']} fait(s) non vérifié(s)")
+        elif kind == "human_validation":
+            print(f"  [validation humaine] {'approuvé' if step['approved'] else 'rejeté'} par {step['validated_by']}")
 
 
 def _print(answer: RagAnswer) -> None:
     if answer.trace:
         _print_agent_steps(answer)
     print(f"\n[{answer.status.value}] {answer.answer}\n")
+    if answer.status is AnswerStatus.AWAITING_VALIDATION and answer.report:
+        print("----- Brouillon soumis à validation -----")
+        print(answer.report["markdown"])
+        print("-----------------------------------------")
     if answer.facts:
         print("Faits :")
         for fact in answer.facts:
@@ -100,6 +116,26 @@ def _print(answer: RagAnswer) -> None:
     print(f"Durées : {timings}" + (f" | modèle : {answer.model}" if answer.model else ""))
 
 
+def _decide(chat: ChatService, session, args, execution_id) -> None:
+    if args.validateur is None:
+        print("\nRapport en attente : relancez avec --validateur <compte> pour le valider ou le rejeter.")
+        return
+    decision, comment = args.decision, args.commentaire
+    if decision is None:
+        while decision not in ("valider", "rejeter"):
+            decision = input(f"\nDécision de « {args.validateur} » (valider/rejeter) : ").strip().lower()
+        comment = comment or input("Commentaire (facultatif) : ").strip() or None
+    validator = _actor(session, args.org, args.validateur)
+    try:
+        final = chat.decide_report(validator, execution_id, approve=decision == "valider", comment=comment)
+    except (PermissionDenied, PendingReportNotFound) as exc:
+        print(f"\nDécision refusée : {exc}")
+        return
+    report = final.report or {}
+    print(f"\nRapport « {report.get('title')} » : {report.get('status')}"
+          + (f", enregistré dans {report['storage_path']}" if report.get("storage_path") else ""))
+
+
 BUILDERS = {"rag": build_rag_pipeline, "agent": build_knowledge_agent, "workflow": build_assistant_workflow}
 
 
@@ -111,14 +147,21 @@ def main() -> None:
     parser.add_argument("--mode", choices=list(BUILDERS), default="rag",
                         help="rag : chaîne simple ; agent : agent de recherche ; workflow : graphe LangGraph")
     parser.add_argument("--agent", action="store_true", help="raccourci pour --mode agent")
+    parser.add_argument("--validateur", choices=[login for login, _, _ in ACCOUNTS],
+                        help="compte qui décide d'un rapport en attente (mode workflow)")
+    parser.add_argument("--decision", choices=["valider", "rejeter"], help="sinon demandée au clavier")
+    parser.add_argument("--commentaire", help="commentaire du validateur")
     args = parser.parse_args()
 
     session = get_session_factory()()
     try:
         actor = _actor(session, args.org, args.compte)
         build = BUILDERS["agent" if args.agent else args.mode]
-        answer, _ = ChatService(session, build(session)).ask(actor, args.question)
+        chat = ChatService(session, build(session))
+        answer, _ = chat.ask(actor, args.question)
         _print(answer)
+        if answer.status is AnswerStatus.AWAITING_VALIDATION and answer.report:
+            _decide(chat, session, args, answer.report["execution_id"])
     finally:
         session.close()
 
