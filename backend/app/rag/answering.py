@@ -84,6 +84,7 @@ class AnswerStatus(StrEnum):
     ANSWERED = "answered"
     ABSTAINED = "abstained"  # preuves insuffisantes : comportement attendu, pas une erreur
     FAILED = "failed"  # modèle indisponible
+    AWAITING_VALIDATION = "awaiting_validation"  # brouillon de rapport soumis à un humain
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +134,8 @@ class RagAnswer:
     reason: str | None = None
     # Étapes détaillées, pour un agent ; vide pour la chaîne RAG simple.
     trace: list[dict[str, Any]] = field(default_factory=list)
+    # Rapport demandé : brouillon en attente (avec thread_id) ou décision enregistrée.
+    report: dict[str, Any] | None = None
 
 
 # --- Construction du prompt -----------------------------------------------------------
