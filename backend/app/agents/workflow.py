@@ -1,10 +1,11 @@
 """Workflow orchestré avec LangGraph (cahier des charges 6.3, phase 5).
 
-    START ─► retrieve ─┬─(sous le seuil)───────────────► abstain ─┐
-                       ├─(erreur d'outil)───────────────────────────┤
-                       └─► generate ─► verify ─┬─(accepter)────────┴─► finalize ─► END
-                              ▲                 │
-                              └──(relancer, une fois)
+    START ─► supervise ─┬─(hors périmètre)─────────────────────────► refuse ─┐
+                        └─► retrieve ─┬─(sous le seuil)─────────► abstain ──┤
+                                      ├─(erreur d'outil)────────────────────┤
+                                      └─► generate ─► verify ─┬─(accepter)──┴─► finalize ─► END
+                                             ▲                 │
+                                             └─(relancer, une fois)
 
 État (`WorkflowState`) : données de la requête, sérialisables, sans identité ni secret.
 Contexte (`WorkflowContext`) : identité vérifiée et services, fournis à chaque exécution
@@ -23,6 +24,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
+from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, Intent, classify
 from app.agents.verification_agent import Verdict, review
 from app.core.permissions import Actor, PermissionDenied
 from app.rag.answering import (
@@ -47,6 +49,7 @@ RECURSION_LIMIT = 12  # garde-fou de LangGraph : nombre maximal d'étapes par ex
 class WorkflowState(TypedDict, total=False):
     request_id: str
     question: str
+    intent: str
     passages: list[RetrievedPassage]
     best_similarity: float
     answer: RagAnswer
@@ -64,12 +67,34 @@ class WorkflowContext:
     min_similarity: float = 0.80
     retry_similarity: float = 0.83
     max_generation_attempts: int = 2
+    use_supervisor: bool = True
 
 
 Ctx = Runtime[WorkflowContext]
 
 
 # --- Nœuds ------------------------------------------------------------------------------
+
+
+def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    ctx = runtime.context
+    if not ctx.use_supervisor:
+        return {"intent": Intent.QUESTION.value, "trace": [{"step": "supervision", "intent": "question", "source": "disabled"}]}
+    routing = classify(ctx.model, state["question"])
+    step = {
+        "step": "supervision",
+        "intent": routing.intent.value,
+        "source": routing.source,
+        "duration_s": round(routing.duration_s, 3),
+    }
+    if routing.error:
+        step["error"] = routing.error
+    return {"intent": routing.intent.value, "timings": {"supervision_s": routing.duration_s}, "trace": [step]}
+
+
+def refuse(state: WorkflowState) -> dict[str, Any]:
+    answer = RagAnswer(status=AnswerStatus.ABSTAINED, answer=OUT_OF_SCOPE_MESSAGE, reason="out_of_scope")
+    return {"answer": answer}
 
 
 def retrieve(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
@@ -159,6 +184,10 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 # --- Transitions ----------------------------------------------------------------------------
 
 
+def after_supervise(state: WorkflowState) -> str:
+    return "retrieve" if state["intent"] == Intent.QUESTION else "refuse"
+
+
 def after_retrieve(state: WorkflowState, runtime: Ctx) -> str:
     if "answer" in state:  # échec de l'outil
         return "finalize"
@@ -173,12 +202,16 @@ def after_verify(state: WorkflowState) -> str:
 
 def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph = StateGraph(WorkflowState, context_schema=WorkflowContext)
+    graph.add_node("supervise", supervise)
+    graph.add_node("refuse", refuse)
     graph.add_node("retrieve", retrieve)
     graph.add_node("abstain", abstain)
     graph.add_node("generate", generate)
     graph.add_node("verify", verify)
     graph.add_node("finalize", finalize)
-    graph.add_edge(START, "retrieve")
+    graph.add_edge(START, "supervise")
+    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse"])
+    graph.add_edge("refuse", "finalize")
     graph.add_conditional_edges("retrieve", after_retrieve, ["abstain", "generate", "finalize"])
     graph.add_edge("abstain", "finalize")
     graph.add_edge("generate", "verify")
@@ -203,6 +236,7 @@ class AssistantWorkflow:
         min_similarity: float = 0.80,
         retry_similarity: float = 0.83,
         max_generation_attempts: int = 2,
+        use_supervisor: bool = True,
     ) -> None:
         if max_generation_attempts < 1:
             raise ValueError("Il faut au moins une tentative de génération.")
@@ -211,6 +245,7 @@ class AssistantWorkflow:
         self.min_similarity = min_similarity
         self.retry_similarity = retry_similarity
         self.max_generation_attempts = max_generation_attempts
+        self.use_supervisor = use_supervisor
         self.graph = build_graph()
 
     def answer(self, actor: Actor, question: str) -> RagAnswer:
@@ -222,6 +257,7 @@ class AssistantWorkflow:
             min_similarity=self.min_similarity,
             retry_similarity=self.retry_similarity,
             max_generation_attempts=self.max_generation_attempts,
+            use_supervisor=self.use_supervisor,
         )
         initial: WorkflowState = {
             "request_id": str(uuid.uuid4()),

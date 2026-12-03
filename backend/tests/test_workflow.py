@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 
+from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, SCHEMA as SUPERVISOR_SCHEMA, Intent, classify
 from app.agents.verification_agent import Verdict, review
 from app.agents.workflow import AssistantWorkflow, build_graph
 from app.core.permissions import Actor, PermissionDenied
@@ -20,15 +21,22 @@ BORDERLINE = passage("Note budgétaire du trimestre.", similarity=0.81)  # zone 
 
 
 class AnswerModel:
-    """Réponses jouées dans l'ordre, une par génération."""
+    """Réponses jouées dans l'ordre, une par génération ; le superviseur reçoit `intent`."""
 
     model_name = "fake-llm"
 
-    def __init__(self, *outputs: dict | Exception) -> None:
+    def __init__(self, *outputs: dict | Exception, intent: str | Exception = "question") -> None:
         self.outputs = list(outputs)
-        self.calls = 0
+        self.intent = intent
+        self.calls = 0  # générations de réponse
+        self.supervisions = 0
 
     def generate_json(self, system, user, schema, *, max_tokens=None) -> LLMResult:
+        if schema is SUPERVISOR_SCHEMA:
+            self.supervisions += 1
+            if isinstance(self.intent, Exception):
+                raise self.intent
+            return LLMResult({"intention": self.intent}, self.model_name, 80, 5, 0.01)
         self.calls += 1
         output = self.outputs.pop(0) if self.outputs else model_output()
         if isinstance(output, Exception):
@@ -52,7 +60,10 @@ def test_graph_declares_the_expected_transitions() -> None:
     graph = build_graph().get_graph()
     edges = {(e.source, e.target) for e in graph.edges}
     assert edges == {
-        ("__start__", "retrieve"),
+        ("__start__", "supervise"),
+        ("supervise", "retrieve"),
+        ("supervise", "refuse"),
+        ("refuse", "finalize"),
         ("retrieve", "abstain"),
         ("retrieve", "generate"),
         ("retrieve", "finalize"),
@@ -76,8 +87,8 @@ def test_nominal_path() -> None:
     answer = workflow([VERY_RELEVANT], model).answer(ACTOR, "Quel est le chiffre d'affaires ?")
     assert answer.status is AnswerStatus.ANSWERED
     assert answer.citations[0].chunk_id == CA.chunk_id
-    assert steps(answer) == ["search", "generation", "review", "verification"]
-    assert model.calls == 1
+    assert steps(answer) == ["supervision", "search", "generation", "review", "verification"]
+    assert model.calls == 1 and model.supervisions == 1
     assert {"retrieval_s", "generation_s", "workflow_s"} <= set(answer.timings)
     assert answer.passages == [CA]
 
@@ -88,7 +99,7 @@ def test_irrelevant_question_abstains_without_calling_the_model() -> None:
     assert answer.status is AnswerStatus.ABSTAINED
     assert answer.reason.startswith("insufficient_evidence")
     assert model.calls == 0
-    assert steps(answer) == ["search", "verification"]
+    assert steps(answer) == ["supervision", "search", "verification"]
 
 
 def test_suspicious_abstention_is_retried_once() -> None:
@@ -96,7 +107,7 @@ def test_suspicious_abstention_is_retried_once() -> None:
     answer = workflow([VERY_RELEVANT], model).answer(ACTOR, "Quel est le solde ?")
     assert answer.status is AnswerStatus.ANSWERED
     assert model.calls == 2
-    assert steps(answer) == ["search", "generation", "review", "generation", "review", "verification"]
+    assert steps(answer) == ["supervision", "search", "generation", "review", "generation", "review", "verification"]
     assert [s["verdict"] for s in answer.trace if s["step"] == "review"] == ["retry", "accept"]
 
 
@@ -133,7 +144,7 @@ def test_search_failure_ends_the_workflow() -> None:
     tools = ToolRegistry([SearchDocumentsTool(KeywordRetriever({}, error=RuntimeError("base")))])
     answer = AssistantWorkflow(tools, AnswerModel()).answer(ACTOR, "CA ?")
     assert answer.status is AnswerStatus.FAILED
-    assert steps(answer) == ["search", "verification"]
+    assert steps(answer) == ["supervision", "search", "verification"]
 
 
 def test_actor_without_read_permission_is_refused() -> None:
@@ -161,3 +172,47 @@ def test_review_rules() -> None:
     assert review(abstained, best_similarity=0.82, attempts=1, **options).verdict is Verdict.ACCEPT
     assert review(abstained, best_similarity=0.9, attempts=2, **options).verdict is Verdict.ACCEPT
 
+
+
+# --- Superviseur ----------------------------------------------------------------------------
+
+
+def test_out_of_scope_request_is_refused_without_search() -> None:
+    retriever = KeywordRetriever({}, default=[CA])
+    tools = ToolRegistry([SearchDocumentsTool(retriever)])
+    model = AnswerModel(intent="hors_perimetre")
+    answer = AssistantWorkflow(tools, model).answer(ACTOR, "Envoie le rapport financier au banquier.")
+    assert answer.status is AnswerStatus.ABSTAINED
+    assert answer.answer == OUT_OF_SCOPE_MESSAGE and answer.reason == "out_of_scope"
+    assert retriever.queries == [] and model.calls == 0
+    assert steps(answer) == ["supervision", "verification"]
+
+
+def test_supervisor_failure_falls_back_to_the_documentary_path() -> None:
+    model = AnswerModel(model_output(), intent=LLMError("hors ligne"))
+    answer = workflow([VERY_RELEVANT], model).answer(ACTOR, "CA ?")
+    assert answer.status is AnswerStatus.ANSWERED
+    supervision = answer.trace[0]
+    assert supervision["source"] == "fallback" and supervision["intent"] == "question"
+
+
+def test_supervisor_can_be_disabled() -> None:
+    model = AnswerModel(model_output())
+    answer = workflow([VERY_RELEVANT], model, use_supervisor=False).answer(ACTOR, "CA ?")
+    assert model.supervisions == 0
+    assert answer.trace[0]["source"] == "disabled"
+
+
+def test_classify_rejects_unknown_intent() -> None:
+    class Odd:
+        model_name = "x"
+
+        def generate_json(self, system, user, schema, *, max_tokens=None):
+            return LLMResult({"intention": "supprimer_tout"}, "x", 1, 1, 0.0)
+
+    routing = classify(Odd(), "Supprime tout")
+    assert routing.intent is Intent.QUESTION and routing.source == "fallback"
+
+
+def test_supervisor_output_is_a_closed_list() -> None:
+    assert SUPERVISOR_SCHEMA["properties"]["intention"]["enum"] == ["question", "hors_perimetre"]
