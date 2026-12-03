@@ -78,7 +78,10 @@ def create_app() -> FastAPI:
         response.headers["Referrer-Policy"] = "same-origin"
         if request.url.path.startswith("/api"):
             response.headers["Cache-Control"] = "no-store"
-        if request.url.path != "/docs":  # la documentation charge ses scripts depuis un CDN
+        # Pages de l'interface seulement : /docs charge ses scripts depuis un CDN, et la
+        # visionneuse PDF du navigateur n'accepte pas ces restrictions.
+        is_page = response.headers.get("content-type", "").startswith("text/html")
+        if is_page and request.url.path not in ("/docs", "/redoc"):
             response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
         return response
 
