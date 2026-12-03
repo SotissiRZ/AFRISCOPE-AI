@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.agents.checkpoints import get_checkpointer
 from app.agents.knowledge_agent import KnowledgeAgent
 from app.agents.state import AgentLimits
 from app.agents.workflow import AssistantWorkflow
@@ -92,4 +93,5 @@ def build_assistant_workflow(
         min_similarity=settings.rag_min_similarity,
         retry_similarity=settings.rag_retry_similarity,
         max_generation_attempts=settings.rag_max_generation_attempts,
+        checkpointer=get_checkpointer(),
     )

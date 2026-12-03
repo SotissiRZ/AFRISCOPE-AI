@@ -83,10 +83,14 @@ CHECKPOINT_TYPES = [
 ]
 
 
+def checkpoint_serializer() -> JsonPlusSerializer:
+    return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
+
+
 def make_checkpointer() -> InMemorySaver:
-    """Points de sauvegarde en mémoire : une validation doit avoir lieu dans le même
-    processus. Un stockage durable (PostgreSQL) viendra avec l'API (phase 7)."""
-    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES))
+    """Points de sauvegarde en mémoire (tests). L'application utilise PostgreSQL :
+    voir `app/agents/checkpoints.py`."""
+    return InMemorySaver(serde=checkpoint_serializer())
 
 
 class ReportStore(Protocol):
@@ -405,6 +409,7 @@ class AssistantWorkflow:
         retry_similarity: float = 0.83,
         max_generation_attempts: int = 2,
         use_supervisor: bool = True,
+        checkpointer: Any = None,
     ) -> None:
         if max_generation_attempts < 1:
             raise ValueError("Il faut au moins une tentative de génération.")
@@ -415,7 +420,7 @@ class AssistantWorkflow:
         self.retry_similarity = retry_similarity
         self.max_generation_attempts = max_generation_attempts
         self.use_supervisor = use_supervisor
-        self.graph = build_graph(make_checkpointer())
+        self.graph = build_graph(checkpointer or make_checkpointer())
 
     def _context(self, actor: Actor) -> WorkflowContext:
         return WorkflowContext(
@@ -446,8 +451,21 @@ class AssistantWorkflow:
             "timings": {},
             "trace": [],
         }
-        state = self.graph.invoke(initial, self._config(thread_id), context=self._context(actor))
+        try:
+            state = self._invoke(initial, thread_id, actor)
+        except Exception:
+            self._forget(thread_id)
+            raise
         return self._result(state, thread_id, start)
+
+    def _invoke(self, value: Any, thread_id: str, actor: Actor) -> dict[str, Any]:
+        # « exit » : état enregistré une seule fois, à la pause ou à la fin.
+        return self.graph.invoke(value, self._config(thread_id), context=self._context(actor), durability="exit")
+
+    def _forget(self, thread_id: str) -> None:
+        """Un point de sauvegarde contient des extraits de documents : il ne survit pas
+        à l'exécution, sauf pour un rapport en attente de validation."""
+        self.graph.checkpointer.delete_thread(thread_id)
 
     def _pending(self, thread_id: str) -> dict[str, Any]:
         snapshot = self.graph.get_state(self._config(thread_id))
@@ -474,7 +492,7 @@ class AssistantWorkflow:
         _decision(decision)  # forme et longueur du commentaire
         self.pending_draft(validator, thread_id)  # existence, droits, accès aux sources
         start = time.perf_counter()
-        state = self.graph.invoke(Command(resume=decision), self._config(thread_id), context=self._context(validator))
+        state = self._invoke(Command(resume=decision), thread_id, validator)
         return self._result(state, thread_id, start)
 
     def _result(self, state: dict[str, Any], thread_id: str, start: float) -> RagAnswer:
@@ -486,5 +504,7 @@ class AssistantWorkflow:
             answer.report = {"thread_id": thread_id, **draft.preview()}
             answer.passages = state.get("passages", [])
             answer.timings = dict(state.get("timings", {}))
+        else:
+            self._forget(thread_id)
         answer.timings["workflow_s"] = time.perf_counter() - start
         return answer
