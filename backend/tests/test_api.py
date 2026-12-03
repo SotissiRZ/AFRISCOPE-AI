@@ -317,6 +317,14 @@ def test_report_is_validated_by_another_person(api: Api) -> None:
     for client in (employee, outsider):
         assert client.get("/api/reports").json() == []
         assert client.get(f"/api/reports/{report['id']}").status_code == 404
+        assert client.get(f"/api/reports/{report['id']}/export?format=docx").status_code == 404
+
+    for file_format in ("docx", "xlsx"):
+        exported = manager.get(f"/api/reports/{report['id']}/export?format={file_format}")
+        assert exported.status_code == 200 and exported.content.startswith(b"PK")
+        assert exported.headers["content-disposition"].endswith(f".{file_format}")
+    assert manager.get(f"/api/reports/{report['id']}/export?format=exe").status_code == 422
+    assert [e["action"] for e in api.login(RoleName.ORGANIZATION_ADMIN).get("/api/audit").json()].count("report.exported") == 2
 
 
 # --- Vue d'ensemble ---

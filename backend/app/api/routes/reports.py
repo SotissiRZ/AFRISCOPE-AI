@@ -2,14 +2,17 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field
 
 from app.agents.workflow import MAX_COMMENT_CHARS
-from app.api.deps import Chat, CurrentActor, Db
+from app.api.deps import Chat, CurrentActor, CurrentIdentity, Db
 from app.core.config import get_settings
 from app.database.models import Report
+from app.services.report_export import EXPORTS
 from app.services.report_service import ReportService
 from app.services.storage import LocalFileStorage
 
@@ -73,3 +76,19 @@ def decide(execution_id: uuid.UUID, body: Decision, actor: CurrentActor, chat: C
 def report(report_id: uuid.UUID, actor: CurrentActor, db: Db) -> ReportContent:
     found, markdown = _service(db).read(actor, report_id)
     return ReportContent(**_report(found), markdown=markdown)
+
+
+@router.get("/{report_id}/export")
+def export(
+    report_id: uuid.UUID, format: Literal["docx", "xlsx"], actor: CurrentActor, identity: CurrentIdentity, db: Db
+) -> Response:
+    found, markdown = _service(db).export(actor, report_id, format)
+    build, media_type = EXPORTS[format]
+    company = identity.organization
+    data = build(
+        markdown,
+        header=", ".join(filter(None, [company.name, company.country])),
+        footer=f"Rapport validé le {found.validated_at.astimezone():%d/%m/%Y}, généré par AfriScope",
+    )
+    name = quote(f"{found.title or 'Rapport'}.{format}", safe="")
+    return Response(data, media_type=media_type, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})

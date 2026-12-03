@@ -70,6 +70,16 @@ class ReportService:
             raise ReportNotFound("Rapport introuvable.")
         return report, self.storage.read(report.storage_path).decode("utf-8")
 
+    def export(self, actor: Actor, report_id: uuid.UUID, file_format: str) -> tuple[Report, str]:
+        """Lecture en vue d'un téléchargement : le contenu sort de la plateforme, c'est journalisé."""
+        report, markdown = self.read(actor, report_id)
+        audit.record(
+            self.session, actor, "report.exported",
+            resource_type="report", resource_id=report.id, details={"format": file_format},
+        )
+        self.session.commit()
+        return report, markdown
+
     # --- Décision ---------------------------------------------------------------
 
     def record_decision(
