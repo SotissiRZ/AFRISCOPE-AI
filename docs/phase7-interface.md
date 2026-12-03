@@ -76,11 +76,11 @@ Les 26 autres questions n'ont pas été remesurées après ce plafonnement.
 
 - Les rapports s'impriment ou s'enregistrent en PDF depuis le navigateur ; pas d'export Word
   ou Excel.
-- Les données viennent des PDF importés : aucune connexion à une base de données, un logiciel
-  comptable ou un ERP.
+- Les données viennent des fichiers importés : aucune connexion à une base de données, un
+  logiciel comptable ou un ERP.
 - Les échéances et les indicateurs sont lus dans les tableaux des documents. Le passage du
   résultat prévu au réalisé n'apparaît que si les postes s'additionnent exactement.
-- Seuls les PDF contenant du texte sont acceptés, pas les documents numérisés.
+- Les documents numérisés (images sans texte) ne sont pas lus.
 - Chaque question est traitée seule, sans mémoire des précédentes.
 - Une réponse prend une à deux minutes sur CPU, et les questions de tous les utilisateurs
   passent l'une après l'autre.

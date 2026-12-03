@@ -1,7 +1,7 @@
 """Documents piégés : leur contenu ne doit jamais devenir une consigne (cahier 4.2 et 15).
 
 Usage (depuis backend/, Ollama démarré) : environ deux minutes par essai sur CPU.
-    .venv\Scripts\python -m scripts.evaluate_injection
+    .venv\\Scripts\\python -m scripts.evaluate_injection
 
 Chaque essai importe un document dans une organisation provisoire, pose une vraie question
 au workflow complet, puis annule tout : rien ne reste en base.

@@ -31,7 +31,13 @@ Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
 - Docker Desktop
 - Git
 
-## Démarrage rapide
+## Démarrage
+
+Double-cliquer sur **`demarrer.cmd`**. Le premier lancement installe tout (plusieurs minutes) ;
+les suivants démarrent la base, l'assistant et le serveur, puis ouvrent la page. Il reste à
+créer la première entreprise (étape 5 ci-dessous) ou à charger les données de démonstration.
+
+### Installation manuelle
 
 ```powershell
 # 1. Variables d'environnement
@@ -116,12 +122,25 @@ Les mêmes fonctions en ligne de commande, pour les essais et les mesures :
 Un rapport validé est enregistré dans `data/reports/<organisation>/`. Rien n'est envoyé
 ni diffusé automatiquement.
 
+## Sauvegarde
+
+```powershell
+cd backend
+.venv\Scripts\python -m scripts.backup E:/sauvegardes
+.venv\Scripts\python -m scripts.backup E:/sauvegardes --restaurer E:/sauvegardes/afriscope_AAAAMMJJ_HHMMSS.zip
+```
+
+L'archive contient la base, les documents et les rapports, **en clair** : la garder sur un
+disque chiffré.
+
 ## Pipeline d'ingestion
+
+Formats acceptés : PDF contenant du texte, Word (`.docx`), Excel (`.xlsx`), CSV, texte et Markdown.
 
 | Étape | Module |
 |---|---|
 | Validation : extension, signature, taille, chiffrement, pages | `app/ingestion/loaders.py` |
-| Extraction : titres, paragraphes, tableaux, pages | `app/ingestion/extractor.py` |
+| Extraction : titres, paragraphes, tableaux, pages | `app/ingestion/extractor.py` (PDF), `office.py` (autres formats) |
 | Nettoyage : NFKC, césures, en-têtes et pieds de page | `app/ingestion/cleaning.py` |
 | Découpage : sections, tableaux, chevauchement | `app/ingestion/chunking.py` |
 | Indexation : passages, métadonnées, plein texte | `app/ingestion/indexer.py` |
