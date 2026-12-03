@@ -1,16 +1,25 @@
-"""Comptes et départements de l'organisation de l'utilisateur."""
+"""Fiche, comptes et départements de l'organisation de l'utilisateur."""
 
 import uuid
 
 from fastapi import APIRouter, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentActor, Db
-from app.core.permissions import RoleName
-from app.database.models import Department, User
+from app.core.permissions import Permission, RoleName
+from app.database.models import Department, Organization, User
+from app.services.audit import record
 from app.services.user_service import UserService
 
 router = APIRouter(tags=["organisation"])
+
+
+class Company(BaseModel):
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True)
+
+    name: str = Field(min_length=2, max_length=200)
+    country: str | None = Field(default=None, max_length=100)
+    industry: str | None = Field(default=None, max_length=100)
 
 
 class DepartmentOut(BaseModel):
@@ -54,6 +63,23 @@ def _department(department: Department) -> DepartmentOut:
 
 def _user(user: User, role: str) -> UserOut:
     return UserOut(id=user.id, email=user.email, role=role, status=user.status.value, department_id=user.department_id)
+
+
+@router.get("/organization")
+def company(actor: CurrentActor, db: Db) -> Company:
+    actor.require(Permission.ORGANIZATION_MANAGE)
+    return Company.model_validate(db.get_one(Organization, actor.organization_id))
+
+
+@router.put("/organization", status_code=status.HTTP_204_NO_CONTENT)
+def update_company(body: Company, actor: CurrentActor, db: Db) -> None:
+    actor.require(Permission.ORGANIZATION_MANAGE)
+    organization = db.get_one(Organization, actor.organization_id)
+    organization.name = body.name
+    organization.country = body.country or None
+    organization.industry = body.industry or None
+    record(db, actor, "organization.updated", resource_type="organization", resource_id=organization.id)
+    db.commit()
 
 
 @router.get("/departments")
