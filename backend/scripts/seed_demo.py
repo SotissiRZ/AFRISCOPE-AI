@@ -4,8 +4,8 @@ Usage (depuis backend/) :
     .venv\\Scripts\\python -m scripts.seed_demo           # idempotent
     .venv\\Scripts\\python -m scripts.seed_demo --reset   # supprime puis recrée
 
-Chaque organisation reçoit un département Finance et trois comptes : administrateur,
-responsable financier et collaborateur. Les mots de passe ne sont pas encore définis
+Chaque organisation reçoit un département Finance et quatre comptes : administrateur,
+directeur général (valide les rapports), responsable financier et collaborateur. Les mots de passe ne sont pas encore définis
 (l'authentification arrive avec l'interface) : les comptes ne permettent pas de se connecter.
 """
 
@@ -14,9 +14,10 @@ import argparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.permissions import DEFAULT_ROLE_PERMISSIONS, Actor, RoleName
 from app.database.connection import get_session_factory
-from app.database.models import Classification, Department, Document, Organization, Role, User
+from app.database.models import Classification, Department, Document, Organization, Report, Role, User
 from app.services.document_service import DocumentService, DuplicateDocumentError
 from app.services.storage import LocalFileStorage
 from scripts.demo_corpus import ORGANIZATIONS, DemoOrganization
@@ -25,6 +26,7 @@ UNUSABLE_PASSWORD = "!"  # aucun hachage valide ne vaut « ! » : connexion impo
 
 ACCOUNTS = (
     ("admin", RoleName.ORGANIZATION_ADMIN, False),
+    ("dg", RoleName.EXECUTIVE, False),
     ("daf", RoleName.DEPARTMENT_MANAGER, True),
     ("collaborateur", RoleName.EMPLOYEE, True),
 )
@@ -83,6 +85,12 @@ def reset(session: Session, storage: LocalFileStorage) -> None:
         for path in session.scalars(select(Document.storage_path).where(Document.organization_id == org.id)):
             storage.delete(path)
         storage.remove_organization_dir(org.id)
+        reports = LocalFileStorage(get_settings().reports_dir)
+        for path in session.scalars(
+            select(Report.storage_path).where(Report.organization_id == org.id, Report.storage_path.is_not(None))
+        ):
+            reports.delete(path)
+        reports.remove_organization_dir(org.id)
         session.delete(org)  # cascade : départements, utilisateurs, documents, passages
     session.commit()
 
