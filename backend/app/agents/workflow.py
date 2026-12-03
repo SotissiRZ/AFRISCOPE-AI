@@ -1,6 +1,8 @@
 """Workflow orchestré avec LangGraph (cahier des charges 6.3, phase 5).
 
     START ─► supervise ─┬─(hors périmètre)──────────────────────────► refuse ─┐
+                        ├─(analyse)─► analyze ─┬─(écarts calculés)─────────────┤
+                        │                      └─(aucun tableau adapté)─► retrieve
                         └─► retrieve ─┬─(sous le seuil)──────────► abstain ──┤
                                       ├─(erreur d'outil)─────────────────────┤
                                       └─► generate ─► verify ─┬─(accepter)───┤
@@ -34,6 +36,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
 
+from app.agents.finance_agent import analyze_budget
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
 from app.agents.reporting_agent import ReportDraft, draft_report
 from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, Intent, classify
@@ -60,6 +63,11 @@ MAX_COMMENT_CHARS = 2000
 
 REPORT_DENIED_NOTICE = (
     "Vous n'avez pas la permission de créer un rapport : voici une réponse simple à votre demande."
+)
+
+ANALYSIS_DENIED_NOTICE = (
+    "Vous n'avez pas la permission de lancer une analyse budgétaire : voici une réponse "
+    "fondée sur les documents auxquels vous avez accès."
 )
 
 # Types autorisés à la relecture d'un point de sauvegarde. Liste fermée : restaurer une
@@ -164,6 +172,18 @@ def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
 def refuse(state: WorkflowState) -> dict[str, Any]:
     answer = RagAnswer(status=AnswerStatus.ABSTAINED, answer=OUT_OF_SCOPE_MESSAGE, reason="out_of_scope")
     return {"answer": answer}
+
+
+def analyze(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    """Écarts budgétaires calculés par le code. Sans résultat, la recherche prend le relais."""
+    ctx = runtime.context
+    analysis = analyze_budget(ctx.tools, ctx.model, ctx.actor, state["question"])
+    update: dict[str, Any] = {"timings": {"analysis_s": analysis.duration_s}, "trace": analysis.trace}
+    if analysis.answer is not None:
+        update["answer"] = analysis.answer
+    elif analysis.reason == "permission":
+        update["notices"] = [ANALYSIS_DENIED_NOTICE]
+    return update
 
 
 def retrieve(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
@@ -313,7 +333,11 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 
 
 def after_supervise(state: WorkflowState) -> str:
-    return "refuse" if state["intent"] == Intent.OUT_OF_SCOPE else "retrieve"
+    return {Intent.OUT_OF_SCOPE: "refuse", Intent.ANALYSIS: "analyze"}.get(Intent(state["intent"]), "retrieve")
+
+
+def after_analyze(state: WorkflowState) -> str:
+    return "finalize" if "answer" in state else "retrieve"
 
 
 def after_retrieve(state: WorkflowState, runtime: Ctx) -> str:
@@ -337,6 +361,7 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph = StateGraph(WorkflowState, context_schema=WorkflowContext)
     graph.add_node("supervise", supervise)
     graph.add_node("refuse", refuse)
+    graph.add_node("analyze", analyze)
     graph.add_node("retrieve", retrieve)
     graph.add_node("abstain", abstain)
     graph.add_node("generate", generate)
@@ -345,7 +370,8 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph.add_node("request_validation", request_validation)
     graph.add_node("finalize", finalize)
     graph.add_edge(START, "supervise")
-    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse"])
+    graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse", "analyze"])
+    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "finalize"])
     graph.add_edge("refuse", "finalize")
     graph.add_conditional_edges("retrieve", after_retrieve, ["abstain", "generate", "finalize"])
     graph.add_edge("abstain", "finalize")

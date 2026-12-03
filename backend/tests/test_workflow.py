@@ -63,6 +63,9 @@ def test_graph_declares_the_expected_transitions() -> None:
         ("__start__", "supervise"),
         ("supervise", "retrieve"),
         ("supervise", "refuse"),
+        ("supervise", "analyze"),
+        ("analyze", "retrieve"),
+        ("analyze", "finalize"),
         ("refuse", "finalize"),
         ("retrieve", "abstain"),
         ("retrieve", "generate"),
@@ -218,7 +221,7 @@ def test_classify_rejects_unknown_intent() -> None:
 
 
 def test_supervisor_output_is_a_closed_list() -> None:
-    assert SUPERVISOR_SCHEMA["properties"]["intention"]["enum"] == ["question", "rapport", "hors_perimetre"]
+    assert SUPERVISOR_SCHEMA["properties"]["intention"]["enum"] == ["question", "rapport", "analyse", "hors_perimetre"]
 
 
 # --- Rapport et validation humaine ------------------------------------------------------------

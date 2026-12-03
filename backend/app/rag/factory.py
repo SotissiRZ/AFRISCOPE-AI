@@ -10,6 +10,7 @@ from app.rag.answering import RagPipeline
 from app.rag.embeddings import Embedder, get_embedder
 from app.rag.llm import ChatModel, OllamaChatModel
 from app.rag.retrieval import HybridRetriever
+from app.tools.finance_tools import BudgetReader, BudgetVarianceTool, ListBudgetTablesTool
 from app.tools.registry import ToolRegistry
 from app.services.report_service import ReportService
 from app.services.storage import LocalFileStorage
@@ -77,8 +78,15 @@ def build_assistant_workflow(
 ) -> AssistantWorkflow:
     settings = settings or get_settings()
     retriever = HybridRetriever(session, embedder or get_embedder())
+    budgets = BudgetReader(session)
     return AssistantWorkflow(
-        ToolRegistry([SearchDocumentsTool(retriever, top_k=settings.rag_top_k)]),
+        ToolRegistry(
+            [
+                SearchDocumentsTool(retriever, top_k=settings.rag_top_k),
+                ListBudgetTablesTool(budgets),
+                BudgetVarianceTool(budgets),
+            ]
+        ),
         model or build_chat_model(settings),
         reports=ReportService(session, LocalFileStorage(settings.reports_dir)),
         min_similarity=settings.rag_min_similarity,
