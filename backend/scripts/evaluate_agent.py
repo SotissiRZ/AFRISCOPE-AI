@@ -1,13 +1,18 @@
-"""Compare la chaîne RAG simple et l'agent de recherche sur les mêmes questions (cahier 13).
+"""Compare la chaîne RAG simple, l'agent de recherche et le workflow (cahier 13).
 
 Usage (depuis backend/, après python -m scripts.seed_demo, Ollama démarré) :
     .venv\\Scripts\\python -m scripts.evaluate_agent                      # tout : long (1 à 2 h sur CPU)
     .venv\\Scripts\\python -m scripts.evaluate_agent --jeu composite      # 4 questions en deux parties
     .venv\\Scripts\\python -m scripts.evaluate_agent --systeme agent --limit 3
+    .venv\\Scripts\\python -m scripts.evaluate_agent --systeme workflow   # effet de la relance
 
 Mesures par système : exactitude (réponse appuyée sur chaque partie de la question,
 ou abstention quand l'information est absente), couverture du contexte (parties dont un
 passage pertinent a été transmis au modèle), durée, nombre de décisions, motifs d'arrêt.
+
+Pour le workflow, l'exactitude « sans relance » se déduit de la même exécution : la
+relance ne suit qu'une abstention, donc sans elle la question aurait reçu cette
+abstention. Aucune seconde exécution n'est nécessaire.
 Les résultats bruts sont enregistrés dans data/evaluation/. Rien n'est écrit en base.
 """
 
@@ -26,7 +31,12 @@ from app.evaluation.agent_metrics import is_correct, part_coverage
 from app.evaluation.test_dataset import COMPOSITE_QUESTIONS, QUESTIONS, EvalQuestion
 from app.rag.answering import AnswerStatus
 from app.rag.embeddings import get_embedder
-from app.rag.factory import build_chat_model, build_knowledge_agent, build_rag_pipeline
+from app.rag.factory import (
+    build_assistant_workflow,
+    build_chat_model,
+    build_knowledge_agent,
+    build_rag_pipeline,
+)
 from scripts.ask import _actor
 from scripts.evaluate_rag import relevant_chunks
 
@@ -49,6 +59,15 @@ def run_one(system, actor, question: EvalQuestion, parts: list[set]) -> dict:
     duration = time.perf_counter() - start
     cited = {c.chunk_id for c in answer.citations}
     stop = next((s for s in answer.trace if s["step"] == "stop"), {})
+    correct = is_correct(
+        answerable=question.answerable,
+        answered=answer.status is AnswerStatus.ANSWERED,
+        cited=cited,
+        parts=parts,
+    )
+    generations = [s for s in answer.trace if s["step"] == "generation" and "attempt" in s]
+    retried = len(generations) > 1
+    supervision = next((s for s in answer.trace if s["step"] == "supervision"), {})
     return {
         "system": system.name,
         "organization": question.organization,
@@ -57,12 +76,14 @@ def run_one(system, actor, question: EvalQuestion, parts: list[set]) -> dict:
         "parts": len(parts),
         "status": answer.status.value,
         "reason": answer.reason,  # distingue une abstention du modèle d'une sortie vide
-        "correct": is_correct(
-            answerable=question.answerable,
-            answered=answer.status is AnswerStatus.ANSWERED,
-            cited=cited,
-            parts=parts,
-        ),
+        "correct": correct,
+        "intent": supervision.get("intent"),
+        "attempts": len(generations),
+        "retried": retried,
+        # Sans relance : l'abstention de la première tentative aurait été la réponse.
+        "correct_without_retry": (not question.answerable) if retried else correct,
+        "retry_s": round(sum(s["duration_s"] for s in generations[1:]), 1),
+        "best_similarity": round(max((p.similarity for p in answer.passages), default=0.0), 3),
         "context_coverage": part_coverage({p.chunk_id for p in answer.passages}, parts) if parts else None,
         "passages": len(answer.passages),
         "searches": sum(s["step"] == "search" for s in answer.trace) or 1,
@@ -94,11 +115,25 @@ def summarize(rows: list[dict]) -> None:
             f"| {', '.join(f'{k} {v}' for k, v in stops.most_common()) or '-'} |"
         )
 
+    for name in dict.fromkeys(r["system"] for r in rows if r.get("intent")):
+        mine = [r for r in rows if r["system"] == name]
+        retries = [r for r in mine if r["retried"]]
+        extra = sum(r["retry_s"] for r in retries)
+        print(
+            f"\n{name} : relance déclenchée {len(retries)} fois sur {len(mine)} questions | "
+            f"exactitude sans relance {sum(r['correct_without_retry'] for r in mine)}/{len(mine)}, "
+            f"avec relance {sum(r['correct'] for r in mine)}/{len(mine)} | "
+            f"relances utiles {sum(r['correct'] and not r['correct_without_retry'] for r in retries)} | "
+            f"temps des relances {extra:.0f} s | "
+            f"intentions {dict(Counter(r['intent'] for r in mine))}"
+        )
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Chaîne RAG simple contre agent de recherche")
     parser.add_argument("--jeu", choices=SETS, default="tout")
-    parser.add_argument("--systeme", choices=["rag", "agent", "les-deux"], default="les-deux")
+    parser.add_argument("--systeme", choices=["rag", "agent", "les-deux", "workflow"], default="les-deux",
+                        help="les-deux : rag et agent ; workflow : graphe LangGraph avec relance")
     parser.add_argument("--limit", type=int, help="nombre maximal de questions")
     args = parser.parse_args()
 
@@ -115,6 +150,8 @@ def main() -> None:
             systems.append(build_rag_pipeline(session, settings=settings, embedder=embedder, model=model))
         if args.systeme in ("agent", "les-deux"):
             systems.append(build_knowledge_agent(session, settings=settings, embedder=embedder, model=model))
+        if args.systeme == "workflow":
+            systems.append(build_assistant_workflow(session, settings=settings, embedder=embedder, model=model))
         actors = {key: _actor(session, key, "daf") for key in ("kora", "baobab")}
 
         print("| # | Système | Question | Statut | Correct | Couverture | Recherches | Décisions | Arrêt | Durée |")
@@ -129,7 +166,8 @@ def main() -> None:
                 print(
                     f"| {i} | {row['system']} | {q.question[:70]} | {row['status']} | "
                     f"{'✅' if row['correct'] else '❌'} | {coverage} | {row['searches']} | "
-                    f"{row['decisions']} | {row['stop'] or '-'} | {row['duration_s']:.0f} s |",
+                    f"{row['decisions']} | {row['stop'] or (str(row['attempts']) + ' gén.' if row['intent'] else '-')} "
+                    f"| {row['duration_s']:.0f} s |",
                     flush=True,
                 )
                 # Sauvegarde au fil de l'eau : une évaluation interrompue n'est pas perdue.
