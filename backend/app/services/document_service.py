@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.access import access_clause
 from app.core.config import Settings, get_settings
 from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
 from app.database.models import Classification, Department, Document, ProcessingStatus
@@ -30,7 +31,7 @@ GENERIC_ERROR = "Erreur interne pendant le traitement du document."
 
 
 class DocumentNotFound(Exception):
-    """Document absent de l'organisation de l'acteur (qu'il existe ailleurs ou non)."""
+    """Document absent, d'une autre organisation ou hors des habilitations de l'acteur."""
 
 
 class DuplicateDocumentError(IngestionError):
@@ -87,8 +88,25 @@ class DocumentService:
     ) -> IngestionResult:
         """Valide, stocke et indexe un fichier.
 
-        Lève IngestionError si le fichier est refusé (rien n'est créé). Un échec
-        pendant le traitement est enregistré sur le document (statut « error »).
+        Un échec pendant l'indexation est enregistré sur le document (statut « error »).
+        """
+        document = self.receive(
+            actor, filename, data, department_id=department_id, classification=classification
+        )
+        return self._process(actor, document, data)
+
+    def receive(
+        self,
+        actor: Actor,
+        filename: str,
+        data: bytes,
+        *,
+        department_id: uuid.UUID | None = None,
+        classification: Classification = Classification.INTERNAL,
+    ) -> Document:
+        """Valide et stocke un fichier sans l'indexer : `reindex` peut suivre en tâche de fond.
+
+        Lève IngestionError si le fichier est refusé (rien n'est créé).
         """
         actor.require(Permission.DOCUMENTS_UPLOAD)
         department_id = self._resolve_department(actor, department_id)
@@ -148,12 +166,28 @@ class DocumentService:
             self.session.rollback()
             self.storage.delete(storage_path)
             raise
-        return self._process(actor, document, validated.data)
+        return document
 
     def reindex(self, actor: Actor, document_id: uuid.UUID) -> IngestionResult:
         actor.require(Permission.DOCUMENTS_UPLOAD)
         document = self._get_scoped(actor, document_id)
         return self._process(actor, document, self.storage.read(document.storage_path))
+
+    # --- Consultation -------------------------------------------------------
+
+    def documents(self, actor: Actor) -> list[Document]:
+        return list(
+            self.session.scalars(
+                select(Document).where(access_clause(actor, Document)).order_by(Document.created_at.desc())
+            )
+        )
+
+    def open(self, actor: Actor, document_id: uuid.UUID) -> tuple[Document, bytes]:
+        document = self._get_scoped(actor, document_id)
+        data = self.storage.read(document.storage_path)
+        audit.record(self.session, actor, "document.opened", resource_type="document", resource_id=document.id)
+        self.session.commit()
+        return document, data
 
     # --- Suppression --------------------------------------------------------
 
@@ -179,7 +213,7 @@ class DocumentService:
         document = self.session.scalars(
             select(Document).where(
                 Document.id == document_id,
-                Document.organization_id == actor.organization_id,
+                access_clause(actor, Document),
             )
         ).one_or_none()
         if document is None:
