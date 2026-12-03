@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import analytics, auth, chat, documents, health, organizations, reports
+from app.api.routes import analytics, auth, chat, documents, health, organizations, reports, system
 from app.core.config import get_settings
 from app.core.permissions import PermissionDenied
 from app.database.connection import get_session_factory
@@ -86,7 +86,7 @@ def create_app() -> FastAPI:
         return response
 
     api = APIRouter(prefix="/api")
-    for module in (auth, analytics, organizations, documents, chat, reports):
+    for module in (auth, analytics, organizations, documents, chat, reports, system):
         api.include_router(module.router)
     app.include_router(health.router)
     app.include_router(api)
