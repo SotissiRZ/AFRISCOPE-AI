@@ -28,3 +28,10 @@ storage/
 Thumbs.db
 .DS_Store
 data/reports/*
+
+# Interface web
+node_modules/
+.next/
+frontend/out/
+*.tsbuildinfo
+next-env.d.ts
