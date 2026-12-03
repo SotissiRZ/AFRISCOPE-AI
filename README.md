@@ -19,7 +19,7 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 5 | Orchestration LangGraph : superviseur, vérification, rapports, validation humaine | ✅ voir [docs/phase5-orchestration.md](docs/phase5-orchestration.md) |
 | 6 | Intelligence métier : analyse des écarts budgétaires | ✅ voir [docs/phase6-analyse.md](docs/phase6-analyse.md) |
 | 7 | Interface web : connexion, rôles, documents, assistant, rapports | ✅ voir [docs/phase7-interface.md](docs/phase7-interface.md) |
-| 8 | Stabilisation | ⏳ |
+| 8 | Stabilisation : évaluation, sécurité, installation neuve | ✅ voir [docs/phase8-stabilisation.md](docs/phase8-stabilisation.md) |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).

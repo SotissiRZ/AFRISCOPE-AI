@@ -1,6 +1,6 @@
 # Décisions techniques et points ouverts
 
-Mis à jour à la fin de la phase 7 (2026-12-03).
+Mis à jour à la fin de la phase 8 (2026-12-03).
 
 ## Décisions prises
 
