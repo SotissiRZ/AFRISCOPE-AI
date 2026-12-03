@@ -16,7 +16,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 4 | Premier agent : outil de recherche, état, limites, conditions d'arrêt | ✅ voir [docs/phase4-agent.md](docs/phase4-agent.md) |
 | 5 | Orchestration LangGraph : superviseur, vérification, rapports, validation humaine | ✅ voir [docs/phase5-orchestration.md](docs/phase5-orchestration.md) |
 | 6 | Intelligence métier : analyse des écarts budgétaires | ✅ voir [docs/phase6-analyse.md](docs/phase6-analyse.md) |
-| 7–8 | Interface, stabilisation | ⏳ |
+| 7 | Interface web : connexion, rôles, documents, assistant, rapports | ✅ voir [docs/phase7-interface.md](docs/phase7-interface.md) |
+| 8 | Stabilisation | ⏳ |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
@@ -24,6 +25,7 @@ Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
 ## Prérequis
 
 - Python 3.13 (éviter 3.15 : roues ML pas toujours disponibles)
+- Node.js 20.9 ou plus récent (pour compiler l'interface)
 - Docker Desktop
 - Git
 
@@ -41,10 +43,22 @@ cd backend
 py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\alembic upgrade head
-.venv\Scripts\uvicorn app.main:app --reload
+
+# 4. Interface (à recompiler après une modification de frontend/)
+cd ..\frontend
+npm install
+npm run build
+
+# 5. Première entreprise et son administrateur (affiche un mot de passe provisoire)
+cd ..\backend
+.venv\Scripts\python -m scripts.create_organization "Nom de l'entreprise" admin@entreprise.com
+
+# 6. Lancement
+.venv\Scripts\uvicorn app.main:app
 ```
 
-- API : http://127.0.0.1:8000 (`/health`, `/health/ready`)
+- Interface : http://127.0.0.1:8000 (l'assistant a aussi besoin d'Ollama, voir plus bas)
+- État du serveur : `/health`, `/health/ready`
 - Documentation OpenAPI : http://127.0.0.1:8000/docs
 
 ## Modèles locaux
@@ -70,10 +84,14 @@ un département Finance, quatre comptes et trois documents financiers indexés :
 cd backend
 .venv\Scripts\python -m scripts.seed_demo          # idempotent
 .venv\Scripts\python -m scripts.seed_demo --reset  # repart de zéro
+.venv\Scripts\python -m scripts.seed_demo --mot-de-passe "douze caractères ou plus"
 ```
 
-Poser une question (comptes : `daf`, `collaborateur`, `admin`, `dg` pour la direction
-générale) :
+Le premier lancement affiche le mot de passe commun des comptes de démonstration :
+`admin`, `dg`, `daf` et `collaborateur`, suivis de `@kora-negoce.example` ou
+`@baobab-agro.example`.
+
+Les mêmes fonctions en ligne de commande, pour les essais et les mesures :
 
 ```powershell
 .venv\Scripts\python -m scripts.ask --org kora --compte daf "Quels contrats arrivent à échéance ?"
