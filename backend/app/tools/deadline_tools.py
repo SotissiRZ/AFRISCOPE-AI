@@ -1,10 +1,11 @@
 """Échéances de contrats lues dans les tableaux indexés, sans appel au modèle.
 
-Un tableau est retenu s'il a exactement une colonne d'échéance au format jj/mm/aaaa. La date
+Un tableau est retenu s'il a exactement une colonne d'échéance (jj/mm/aaaa ou aaaa-mm-jj). La date
 limite de préavis est l'échéance moins le délai écrit dans le document (« 3 mois », « 45 jours »).
 """
 
 import re
+import uuid
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -30,10 +31,12 @@ class Deadline:
 
 
 def _date(text: str) -> date | None:
-    try:
-        return datetime.strptime(text.strip(), "%d/%m/%Y").date()
-    except ValueError:
-        return None
+    for pattern in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text.strip(), pattern).date()
+        except ValueError:
+            continue
+    return None
 
 
 def notice_deadline(due: date, notice: str) -> date | None:
@@ -77,10 +80,14 @@ def parse_deadlines(content: str) -> list[Deadline]:
 def read_deadlines(session: Session, actor: Actor) -> list[tuple[Deadline, DocumentChunk, str]]:
     """Échéances accessibles, par date. Un contrat repris dans plusieurs documents n'apparaît
     qu'une fois, d'après le document le plus récent."""
-    latest: dict[tuple[str, str], tuple[Deadline, DocumentChunk, str]] = {}
+    found: dict[tuple[str, str], tuple[Deadline, DocumentChunk, str]] = {}
+    owners: dict[tuple[str, str | date], uuid.UUID] = {}
     for chunk, filename in table_chunks(session, actor):
         for line in parse_deadlines(chunk.content):
-            key = (fold(line.label), fold(line.subject or ""))
-            if key not in latest or latest[key][1].document_id == chunk.document_id:
-                latest[key] = (line, chunk, filename)
-    return sorted(latest.values(), key=lambda item: item[0].due)
+            label, subject = fold(line.label), fold(line.subject or "")
+            # Même fournisseur, et même objet ou même échéance : c'est le même contrat.
+            keys = [(label, subject), (label, line.due)]
+            if all(owners.get(key, chunk.document_id) == chunk.document_id for key in keys):
+                owners.update(dict.fromkeys(keys, chunk.document_id))
+                found[label, subject] = (line, chunk, filename)
+    return sorted(found.values(), key=lambda item: item[0].due)
