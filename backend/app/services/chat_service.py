@@ -17,7 +17,7 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.permissions import Actor, Permission
+from app.core.permissions import Actor, Permission, PermissionDenied
 from app.database.models import (
     AgentExecution,
     Conversation,
@@ -25,11 +25,13 @@ from app.database.models import (
     Message,
     MessageRole,
 )
+from app.agents.reporting_agent import ReportDraft
 from app.agents.workflow import ValidationNotFound
 from app.rag.answering import AnswerStatus, RagAnswer, outcome_steps
 from app.services import audit
 
 MAX_QUESTION_CHARS = 2000
+MAX_CONVERSATIONS = 50  # les plus récentes
 FAILURE_MESSAGE = "Une erreur interne a empêché de répondre. Reposez votre question."
 
 
@@ -63,6 +65,10 @@ def _assistant_text(answer: RagAnswer) -> str:
     if answer.status is AnswerStatus.AWAITING_VALIDATION:
         return f"Brouillon de rapport « {answer.report['title']} » soumis à validation."
     return answer.answer
+
+
+def _thread_id(execution: AgentExecution) -> str:
+    return next(s["thread_id"] for s in reversed(execution.execution_trace) if s.get("step") == "awaiting_validation")
 
 
 def _details(answer: RagAnswer) -> dict:
@@ -195,6 +201,67 @@ class ChatService:
         )
         self.session.commit()
 
+    # --- Consultation ---------------------------------------------------------
+
+    def conversations(self, actor: Actor) -> list[Conversation]:
+        actor.require(Permission.CHAT_USE)
+        return list(
+            self.session.scalars(
+                select(Conversation)
+                .where(
+                    Conversation.organization_id == actor.organization_id, Conversation.user_id == actor.user_id
+                )
+                .order_by(Conversation.created_at.desc())
+                .limit(MAX_CONVERSATIONS)
+            )
+        )
+
+    def conversation(self, actor: Actor, conversation_id: uuid.UUID) -> Conversation:
+        actor.require(Permission.CHAT_USE)
+        return self._conversation(actor, conversation_id, "")
+
+    def messages(self, conversation: Conversation) -> list[Message]:
+        return list(
+            self.session.scalars(
+                select(Message).where(Message.conversation_id == conversation.id).order_by(Message.created_at)
+            )
+        )
+
+    def has_pending(self, actor: Actor, conversation_id: uuid.UUID | None = None) -> bool:
+        """Vrai si une réponse est attendue par l'utilisateur (dans cette conversation)."""
+        query = (
+            select(AgentExecution.id)
+            .join(Conversation, Conversation.id == AgentExecution.conversation_id)
+            .where(
+                Conversation.user_id == actor.user_id,
+                AgentExecution.status.in_([ExecutionStatus.PENDING, ExecutionStatus.RUNNING]),
+            )
+        )
+        if conversation_id is not None:
+            query = query.where(Conversation.id == conversation_id)
+        return self.session.scalars(query.limit(1)).first() is not None
+
+    # --- Rapports en attente ----------------------------------------------------
+
+    def pending_reports(self, validator: Actor) -> list[tuple[AgentExecution, ReportDraft]]:
+        """Brouillons que `validator` peut décider ; les autres ne lui sont pas signalés."""
+        validator.require(Permission.REPORTS_VALIDATE)
+        found = []
+        for execution in self.session.scalars(
+            select(AgentExecution)
+            .where(
+                AgentExecution.organization_id == validator.organization_id,
+                AgentExecution.status == ExecutionStatus.AWAITING_VALIDATION,
+                AgentExecution.agent_name == self.pipeline.name,
+            )
+            .order_by(AgentExecution.created_at)
+        ):
+            try:
+                found.append((execution, self.pipeline.pending_draft(validator, _thread_id(execution))))
+            except (PermissionDenied, ValidationNotFound):
+                continue
+        return found
+
     def decide_report(
         self, validator: Actor, execution_id: uuid.UUID, *, approve: bool, comment: str | None = None
     ) -> RagAnswer:
@@ -211,9 +278,7 @@ class ChatService:
         resume = getattr(self.pipeline, "resume", None)
         if execution is None or resume is None:
             raise PendingReportNotFound("Aucun rapport en attente pour cette exécution.")
-        thread_id = next(
-            s["thread_id"] for s in reversed(execution.execution_trace) if s.get("step") == "awaiting_validation"
-        )
+        thread_id = _thread_id(execution)
 
         start = time.perf_counter()
         try:

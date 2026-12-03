@@ -173,6 +173,12 @@ class DocumentService:
         document = self._get_scoped(actor, document_id)
         return self._process(actor, document, self.storage.read(document.storage_path))
 
+    def prepare_reindex(self, actor: Actor, document_id: uuid.UUID) -> None:
+        """Vérifie les droits et signale l'attente avant une réindexation en tâche de fond."""
+        actor.require(Permission.DOCUMENTS_UPLOAD)
+        self._get_scoped(actor, document_id).processing_status = ProcessingStatus.RECEIVED
+        self.session.commit()
+
     # --- Consultation -------------------------------------------------------
 
     def documents(self, actor: Actor) -> list[Document]:
