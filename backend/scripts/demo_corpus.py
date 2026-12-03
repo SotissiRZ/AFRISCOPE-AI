@@ -5,6 +5,10 @@ ont des documents comparables aux réponses différentes (seuils d'achat, résul
 ce qui permet de vérifier qu'aucune réponse ne mélange leurs données.
 """
 
+import csv
+import io
+import random
+from calendar import monthrange
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -178,6 +182,40 @@ def kora_contrats() -> bytes:
 BAOBAB = "Baobab Agro-Industries SA"
 
 
+# Ventes mensuelles en milliers de FCFA, de janvier 2025 à novembre 2026. Le premier trimestre
+# 2026 totalise le chiffre d'affaires du rapport financier (472 500 000).
+KORA_VENTES = (
+    128_400, 126_900, 139_700, 141_200, 143_800, 137_500, 131_900, 129_600, 138_300, 147_100, 152_600, 168_200,
+    150_200, 148_900, 173_400, 161_800, 164_900, 158_300, 151_700, 149_400, 160_500, 171_200, 178_600,
+)  # fmt: skip
+KORA_CLIENTS = (
+    ("Grossiste Houet", "Bobo-Dioulasso", 30), ("Faso Marchés", "Ouagadougou", 24), ("Sahel Distribution", "Ouahigouya", 16),
+    ("Coopérative Yelba", "Koudougou", 12), ("Épiceries du Centre", "Ouagadougou", 10), ("Comptoir de l'Est", "Fada N'Gourma", 8),
+)  # fmt: skip
+KORA_PRODUITS = (("Riz", 44), ("Huile", 22), ("Sucre", 16), ("Farine", 11), ("Savon", 7))
+
+
+def kora_ventes() -> bytes:
+    draw = random.Random(2026)
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow(["Date", "Facture", "Client", "Ville", "Produit", "Montant HT"])
+    number = 0
+    for index, amount in enumerate(KORA_VENTES):
+        year, month = 2025 + index // 12, index % 12 + 1
+        days = sorted([1, monthrange(year, month)[1], *(draw.randint(2, 27) for _ in range(14))])
+        weights = [draw.uniform(0.6, 1.4) for _ in days]
+        amounts = [round(amount * w / sum(weights)) for w in weights]
+        amounts[-1] += amount - sum(amounts)  # total du mois exact
+        for day, value in zip(days, amounts, strict=True):
+            number += 1
+            [client] = draw.choices(KORA_CLIENTS, [c[2] for c in KORA_CLIENTS])
+            [product] = draw.choices(KORA_PRODUITS, [p[1] for p in KORA_PRODUITS])
+            money = f"{value * 1000:,}".replace(",", " ")
+            writer.writerow([f"{day:02}/{month:02}/{year}", f"F{number:05}", client[0], client[1], product[0], money])
+    return output.getvalue().encode("utf-8-sig")
+
+
 def baobab_rapport_t1() -> bytes:
     b = PdfBuilder(header=_header(BAOBAB), title="Rapport financier T1 2026")
     b.heading("Rapport financier du premier trimestre 2026", 1)
@@ -292,6 +330,7 @@ ORGANIZATIONS: tuple[DemoOrganization, ...] = (
             DemoDocument("Rapport financier T1 2026.pdf", "confidential", kora_rapport_t1),
             DemoDocument("Procédure d'achats PROC-FIN-003.pdf", "internal", kora_procedure_achats),
             DemoDocument("Échéancier contrats fournisseurs 2026.pdf", "confidential", kora_contrats),
+            DemoDocument("Ventes 2025-2026.csv", "confidential", kora_ventes),
         ),
     ),
     DemoOrganization(
