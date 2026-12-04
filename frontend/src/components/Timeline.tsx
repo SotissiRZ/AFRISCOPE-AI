@@ -49,6 +49,7 @@ export function Timeline({ contracts }: { contracts: Deadline[] }) {
                 <th scope="row">
                   <a href={documentUrl(contract.document_id, contract.page)} target="_blank" rel="noreferrer">{contract.label}</a>
                   {contract.subject ? <span className="muted"> {contract.subject}</span> : null}
+                  {contract.scanned ? <span className="muted"> (numérisé, à vérifier)</span> : null}
                 </th>
                 <td className="num">{contract.amount === null ? "n. d." : formatAmount(contract.amount)}</td>
                 <td className="track">

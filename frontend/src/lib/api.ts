@@ -131,6 +131,7 @@ export type BudgetTable = {
   actual_column: string;
   lines: BudgetLine[];
   unreadable: string[];
+  scanned: boolean;
 };
 export type SalesPeriod = { start: string; end: string; total: number; change: number | null; year_change: number | null };
 export type SalesTable = {
@@ -154,6 +155,7 @@ export type Deadline = {
   document_id: string;
   filename: string;
   page: number | null;
+  scanned: boolean;
 };
 
 export type ServiceStatus = { model: string; model_ready: boolean };

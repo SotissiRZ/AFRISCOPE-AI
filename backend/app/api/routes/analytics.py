@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.api.deps import CurrentActor, Db
 from app.core.config import get_settings
 from app.core.permissions import Permission
+from app.ingestion.extractor import is_ocr
 from app.tools.deadline_tools import read_deadlines
 from app.tools.finance_tools import BudgetReader, BudgetTable
 from app.tools.sales_tools import Period, SalesReader, SalesTable, change, covered, ranking, shift, total
@@ -36,6 +37,7 @@ class BudgetTableOut(BaseModel):
     actual_column: str
     lines: list[BudgetLineOut]
     unreadable: list[str]
+    scanned: bool
 
 
 def _table(table: BudgetTable) -> BudgetTableOut:
@@ -61,6 +63,7 @@ def _table(table: BudgetTable) -> BudgetTableOut:
             for line, _ in table.rows
         ],
         unreadable=list(table.unreadable),
+        scanned=any(s.scanned for s in table.sources),
     )
 
 
@@ -79,6 +82,7 @@ class DeadlineOut(BaseModel):
     document_id: uuid.UUID
     filename: str
     page: int | None
+    scanned: bool
 
 
 @router.get("/deadlines")
@@ -94,6 +98,7 @@ def deadlines(actor: CurrentActor, db: Db) -> list[DeadlineOut]:
             document_id=chunk.document_id,
             filename=filename,
             page=chunk.page_number,
+            scanned=is_ocr(chunk.extra_metadata.get("extractor")),
         )
         for line, chunk, filename in read_deadlines(db, actor)
     ]

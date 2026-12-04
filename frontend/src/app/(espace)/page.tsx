@@ -166,6 +166,7 @@ function Cascade({ steps }: { steps: Step[] }) {
 
 function Issues({ table }: { table: BudgetTable }) {
   const issues = [
+    ...(table.scanned ? ["Document numérisé : un chiffre a pu être mal lu"] : []),
     ...table.lines.flatMap((line) => line.issues.map((issue) => `${line.label} : ${issue}`)),
     ...table.unreadable.map((label) => `${label} : montant illisible`),
   ];
