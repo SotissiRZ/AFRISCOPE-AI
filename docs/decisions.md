@@ -14,7 +14,8 @@ Mis à jour à la fin de la phase 8 (2026-12-03).
 | Isolation | Clés étrangères composites `(id, organization_id)` | La base refuse toute référence croisée entre organisations |
 | Stockage des fichiers | `data/raw/<organisation>/<document>.<ext>` | Aucun nom fourni par l'utilisateur dans les chemins |
 | Doublons | Refus d'un fichier de même SHA-256 dans la même organisation | Évite les passages en double dans les réponses |
-| PDF numérisés | Statut `error` avec message explicite | OCR (Tesseract) non installé, facultatif pour le MVP |
+| PDF numérisés | Tesseract inclus dans PyMuPDF, données françaises « fast » dans le dépôt | Rien à installer ; aussi exact que « best » sur le corpus, trois fois plus petit |
+| Chiffres lus par OCR | Signalés « à vérifier » dans les réponses, les rapports et Pilotage | Environ 4 nombres sur 1000 sont mal lus, sans trace visible |
 | Détection des tableaux | Seulement sur les pages qui contiennent des tracés | `find_tables` charge un modèle ONNX (~0,5 s par page) |
 | Embeddings | `multilingual-e5-base`, passages de 450 tokens réels au plus (80 de chevauchement) | Mesurés avec le vrai tokenizer : rien n'est tronqué sous la limite de 512 |
 | Accès par classification | Matrice ci-dessous, appliquée en SQL (`app/core/access.py`) | Un passage interdit n'atteint jamais le LLM |

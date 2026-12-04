@@ -23,6 +23,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 9 | Rapports validés en Word et Excel | ✅ |
 | 10 | Analyse des ventes : mois, évolution, clients, produits | ✅ voir [docs/phase10-ventes.md](docs/phase10-ventes.md) |
 | 11 | Rapports chiffrés sur les ventes et le budget | ✅ |
+| 12 | Réponses plus courtes et plus rapides | ✅ |
+| 13 | Lecture des PDF numérisés (OCR) | ✅ voir [docs/phase13-ocr.md](docs/phase13-ocr.md) |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
@@ -138,12 +140,13 @@ disque chiffré.
 
 ## Pipeline d'ingestion
 
-Formats acceptés : PDF contenant du texte, Word (`.docx`), Excel (`.xlsx`), CSV, texte et Markdown.
+Formats acceptés : PDF (numérisés compris), Word (`.docx`), Excel (`.xlsx`), CSV, texte et Markdown.
 
 | Étape | Module |
 |---|---|
 | Validation : extension, signature, taille, chiffrement, pages | `app/ingestion/loaders.py` |
 | Extraction : titres, paragraphes, tableaux, pages | `app/ingestion/extractor.py` (PDF), `office.py` (autres formats) |
+| Pages numérisées : redressement, lecture (OCR), tableaux | `app/ingestion/ocr.py` |
 | Nettoyage : NFKC, césures, en-têtes et pieds de page | `app/ingestion/cleaning.py` |
 | Découpage : sections, tableaux, chevauchement | `app/ingestion/chunking.py` |
 | Indexation : passages, métadonnées, plein texte | `app/ingestion/indexer.py` |

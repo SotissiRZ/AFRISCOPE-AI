@@ -80,7 +80,6 @@ Les 26 autres questions n'ont pas été remesurées après ce plafonnement.
   20 000 lignes. Au-delà, créer dans la base une vue qui la résume.
 - Les échéances et les indicateurs sont lus dans les tableaux des documents. Le passage du
   résultat prévu au réalisé n'apparaît que si les postes s'additionnent exactement.
-- Les documents numérisés (images sans texte) ne sont pas lus.
 - Chaque question est traitée seule, sans mémoire des précédentes.
 - Une réponse prend une à deux minutes sur CPU, et les questions de tous les utilisateurs
   passent l'une après l'autre.

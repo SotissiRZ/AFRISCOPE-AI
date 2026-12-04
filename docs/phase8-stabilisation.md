@@ -73,7 +73,7 @@ téléchargement des modèles (environ 3,6 Go), déjà présents sur la machine.
 - **Corpus fictif et petit** : les mesures sont à refaire sur les documents d'une vraie
   entreprise avant d'en tirer une promesse.
 - **Bases MySQL et SQL Server** : requêtes testées, mais aucune connexion à un vrai serveur.
-- **PDF numérisés** : refusés avec un message, faute d'OCR.
+- **PDF numérisés** : lus depuis la [phase 13](phase13-ocr.md).
 - **Isolation en base** : assurée par le filtrage du serveur et les clés étrangères. La
   sécurité par ligne de PostgreSQL (RLS), citée par le cahier, reste à ajouter avant une offre
   SaaS.
