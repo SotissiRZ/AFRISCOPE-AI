@@ -19,6 +19,8 @@ Mis à jour à la fin de la phase 8 (2026-12-03).
 | Embeddings | `multilingual-e5-base`, passages de 450 tokens réels au plus (80 de chevauchement) | Mesurés avec le vrai tokenizer : rien n'est tronqué sous la limite de 512 |
 | Accès par classification | Matrice ci-dessous, appliquée en SQL (`app/core/access.py`) | Un passage interdit n'atteint jamais le LLM |
 | LLM | `qwen3:4b` (Q4) via Ollama, CPU seul, mode réflexion désactivé | Mesuré : 2,9 tokens/s sur CPU contre 2,3 avec déchargement partiel sur la MX330 |
+| Longueur des réponses | Un seul fait : pas de synthèse. Plusieurs faits : synthèse obligatoire | Rédaction mesurée à 30 s au lieu de 101 s sur une question simple. Sans synthèse, les listes gardaient des éléments hors sujet (contrats de 2027 pour « en 2026 ») |
+| Superviseur | Les questions simples sur l'entreprise sont reconnues par une règle, sans le modèle | 31 questions sur 42 du jeu de routage, aucune erreur. Le modèle tranche le reste |
 | Seuil d'abstention | `RAG_MIN_SIMILARITY=0.80` | Écarte les questions hors sujet sans appeler le LLM ; la zone grise est laissée au modèle et à la vérification |
 | Premier agent | Boucle Python explicite, sans LangGraph | Un seul agent et un seul outil : LangGraph arrive en phase 5 avec le superviseur ; l'état est déjà conçu pour y être repris |
 | Choix d'action | Sortie JSON contrainte (`anyOf`, une forme par action) plutôt que l'appel d'outils natif | Aucune action hors liste possible, même avec un modèle de 4B ; même mécanisme que la phase 3 |
