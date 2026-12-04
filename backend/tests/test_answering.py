@@ -74,9 +74,10 @@ class FakeModel:
 
 
 def test_schema_forbids_an_empty_answer_and_decides_after_the_analysis() -> None:
-    answer, abstention = (branch["properties"] for branch in ANSWER_SCHEMA["anyOf"])
-    assert list(answer)[:2] == list(abstention)[:2] == ["analyse", "abstention"]
-    assert answer["faits"]["minItems"] == 1
+    single, several, abstention = (branch["properties"] for branch in ANSWER_SCHEMA["anyOf"])
+    assert list(single)[:2] == list(several)[:2] == list(abstention)[:2] == ["analyse", "abstention"]
+    assert single["faits"]["minItems"] == single["faits"]["maxItems"] == 1 and "reponse" not in single
+    assert several["faits"]["minItems"] == 2 and "reponse" in ANSWER_SCHEMA["anyOf"][1]["required"]
     assert "deductions" not in ANSWER_SCHEMA["anyOf"][0]["required"]  # facultatif : moins à écrire
     assert abstention["informations_manquantes"]["minItems"] == 1
 
@@ -140,6 +141,12 @@ def test_invented_figure_is_detected() -> None:
 def test_figure_with_different_spacing_is_accepted() -> None:
     data = model_output(faits=[{"enonce": "Résultat : 61 740 000 FCFA.", "sources": [2]}])
     assert validate_answer(data, PASSAGES).facts[0].verified
+
+
+def test_synthesis_of_several_facts_is_the_answer_and_its_figures_are_checked() -> None:
+    answer = validate_answer(model_output(reponse="Le CA est de 500 000 000 FCFA."), PASSAGES)
+    assert answer.answer == "Le CA est de 500 000 000 FCFA." and not answer.is_list_of_statements
+    assert any("500000000" in w for w in answer.warnings)
 
 
 def test_answer_is_made_of_the_sourced_statements() -> None:

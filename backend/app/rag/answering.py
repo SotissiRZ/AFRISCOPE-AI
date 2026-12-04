@@ -29,8 +29,9 @@ recopie les montants exactement comme dans la source.
 3. Commence par "analyse" : en une phrase courte, dis si les sources contiennent \
 l'information demandée. Si elle n'y figure pas, mets "abstention" à true et indique ce qui \
 manque dans "informations_manquantes".
-4. "faits" est la réponse que lira l'utilisateur : des phrases courtes qui répondent à la \
-question, sans la répéter et sans dire deux fois la même chose.
+4. "faits" : des phrases courtes, sans répétition, et QUE ce qui est demandé. Si un seul fait \
+suffit, il est la réponse. S'il en faut plusieurs, ajoute "reponse" : une synthèse de trois \
+phrases au plus, qui ne retient que ce qui répond exactement à la question.
 5. Rubriques facultatives, à omettre si elles sont vides : "deductions" (conclusion \
 nécessaire à la réponse mais non écrite dans les sources, avec ses sources), \
 "contradictions" (désaccord entre sources), "informations_manquantes".
@@ -59,21 +60,30 @@ def _object(optional: dict[str, Any] | None = None, **properties: dict[str, Any]
     return {"type": "object", "properties": properties | (optional or {}), "required": list(properties)}
 
 
-# Deux formes seulement : une réponse avec au moins un fait, ou une abstention motivée. Un
+# Une réponse avec au moins un fait, ou une abstention motivée. Un
 # schéma unique laissait qwen3:4b rendre un objet entièrement vide sur un document court.
 # « analyse » vient avant la décision : sans elle, le modèle répondait à tout, quitte à inventer.
-# Les faits sourcés sont la réponse : une synthèse en plus doublait le temps de rédaction sur CPU.
+# Un fait unique est la réponse : le résumer doublait le temps de rédaction sur CPU. Avec plusieurs
+# faits, la synthèse reste obligatoire : c'est elle qui écarte ceux qui ne répondent pas tout à fait.
+_OPTIONAL: dict[str, Any] = {
+    "deductions": {"type": "array", "items": _STATEMENT, "maxItems": 2},
+    "contradictions": _NOTES,
+    "informations_manquantes": _NOTES,
+}
 ANSWER_SCHEMA: dict[str, Any] = {
     "anyOf": [
         _object(
             analyse=_ANALYSIS,
             abstention={"const": False},
-            faits={"type": "array", "items": _STATEMENT, "minItems": 1},
-            optional={
-                "deductions": {"type": "array", "items": _STATEMENT, "maxItems": 2},
-                "contradictions": _NOTES,
-                "informations_manquantes": _NOTES,
-            },
+            faits={"type": "array", "items": _STATEMENT, "minItems": 1, "maxItems": 1},
+            optional=_OPTIONAL,
+        ),
+        _object(
+            analyse=_ANALYSIS,
+            abstention={"const": False},
+            faits={"type": "array", "items": _STATEMENT, "minItems": 2},
+            reponse={"type": "string", "minLength": 1},
+            optional=_OPTIONAL,
         ),
         _object(
             analyse=_ANALYSIS,
@@ -263,11 +273,12 @@ def validate_answer(data: dict[str, Any], passages: list[RetrievedPassage]) -> R
         )
         for n in used
     ]
-    answer = join_statements(facts + deductions)
+    synthesis = str(data.get("reponse", "")).strip()
+    answer = synthesis or join_statements(facts + deductions)
     warnings = [f"Fait non vérifié : {s.text} ({'; '.join(s.issues)})" for s in facts if not s.verified]
-    unsupported = _missing_numbers(join_statements(deductions), " ".join(p.content for p in passages))
+    unsupported = _missing_numbers(f"{synthesis} {join_statements(deductions)}", " ".join(p.content for p in passages))
     if unsupported:
-        warnings.append("Une déduction contient des chiffres absents des sources : " + ", ".join(unsupported))
+        warnings.append("La réponse contient des chiffres absents des sources : " + ", ".join(unsupported))
 
     abstained = bool(data.get("abstention")) or not (facts or deductions)
     missing_information = _strings(data.get("informations_manquantes"))
