@@ -47,7 +47,6 @@ def model_output(**overrides) -> dict:
         "deductions": [],
         "contradictions": [],
         "informations_manquantes": [],
-        "reponse": "Le chiffre d'affaires du trimestre est de 472 500 000 FCFA.",
         "abstention": False,
     }
     return data | overrides
@@ -77,7 +76,8 @@ class FakeModel:
 def test_schema_forbids_an_empty_answer_and_decides_after_the_analysis() -> None:
     answer, abstention = (branch["properties"] for branch in ANSWER_SCHEMA["anyOf"])
     assert list(answer)[:2] == list(abstention)[:2] == ["analyse", "abstention"]
-    assert answer["faits"]["minItems"] == answer["reponse"]["minLength"] == 1
+    assert answer["faits"]["minItems"] == 1
+    assert "deductions" not in ANSWER_SCHEMA["anyOf"][0]["required"]  # facultatif : moins à écrire
     assert abstention["informations_manquantes"]["minItems"] == 1
 
 
@@ -142,8 +142,16 @@ def test_figure_with_different_spacing_is_accepted() -> None:
     assert validate_answer(data, PASSAGES).facts[0].verified
 
 
-def test_synthesis_with_unsupported_figure_raises_warning() -> None:
-    answer = validate_answer(model_output(reponse="Le CA est de 500 000 000 FCFA."), PASSAGES)
+def test_answer_is_made_of_the_sourced_statements() -> None:
+    deduction = {"enonce": "Le budget est dépassé.", "sources": [1]}
+    answer = validate_answer(model_output(deductions=[deduction]), PASSAGES)
+    assert answer.answer == "Le chiffre d'affaires atteint 472 500 000 FCFA.\nLe budget est dépassé."
+    assert answer.is_list_of_statements
+
+
+def test_deduction_with_unsupported_figure_raises_warning() -> None:
+    deduction = {"enonce": "Le CA est de 500 000 000 FCFA.", "sources": [1]}
+    answer = validate_answer(model_output(deductions=[deduction]), PASSAGES)
     assert any("500000000" in w for w in answer.warnings)
 
 
@@ -155,7 +163,7 @@ def test_abstention_returns_no_citation(data: dict) -> None:
 
 
 def test_empty_output_is_distinguished_from_a_real_abstention() -> None:
-    empty = model_output(faits=[], reponse="")
+    empty = model_output(faits=[])
     answer = validate_answer(empty, PASSAGES)
     assert answer.status is AnswerStatus.ABSTAINED
     assert answer.reason == "empty_model_output"

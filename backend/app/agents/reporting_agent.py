@@ -71,11 +71,9 @@ def draft_report(request: str, answer: RagAnswer, *, generated_at: datetime) -> 
         "",
         f"*Synthèse documentaire générée par AfriScope Intelligence le "
         f"{generated_at:%d/%m/%Y à %H:%M}. Demande : « {request.strip()} »*",
-        "",
-        "## Synthèse",
-        "",
-        answer.answer,
     ]
+    if not answer.is_list_of_statements:
+        lines += ["", "## Synthèse", "", answer.answer]
     for table in answer.tables:  # reprend les faits, en plus lisible
         # Sur une seule ligne : un nom de client ne doit pas pouvoir ajouter une rubrique.
         rows = tuple(tuple(" ".join(cell.split()) for cell in row) for row in (table.header, *table.rows))
