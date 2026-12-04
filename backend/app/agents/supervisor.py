@@ -88,6 +88,36 @@ def is_about_assistant(request: str) -> bool:
     return bool(request.strip()) and _ABOUT.fullmatch(fold(request)) is not None
 
 
+# Question simple sur l'entreprise : inutile de demander au modèle (30 s sur CPU quand il est
+# occupé). Il faut les trois : un mot interrogatif, un sujet d'entreprise, rien d'ambigu.
+_ASKS = re.compile(
+    r"(?:(?:bonjour|bonsoir|salut)[\s,.!]*)?(?:(?:dans|a|de|pour|sous|avec|sur|chez|depuis|en) )?"
+    r"(?:qui|que|quand|combien|comment|pourquoi|ou|quel(?:le)?s?|est-ce qu|qu'est-ce|peut-on|a-t-on)\b"
+)
+_COMPANY = re.compile(
+    r"fournisseur|contrat|factur|achat|procedure|tresorerie|paiement|\bpay(?:er|es?|ees?)\b|bon de|approuv|approbation"
+    r"|risque|clients?\b|creance|comite|direction|assurance|preavis|echeance|resiliation|conges|salaries|effectif|politique"
+    r"|reglement|fcfa|chiffre d'affaires|documents?\b|depense|credit|\bsolde|resultat d'|service|departement|entreprise|societe"
+)
+_BUDGET = re.compile(r"budg|ecart|depass|prev(?:u|ision)|realise|objectif|respect|\bplan(?:\b|if)")
+# Calcul, rédaction, ordre, ou décision sur une personne : le modèle tranche.
+_UNCLEAR = re.compile(
+    r"compar|calcul|par rapport"
+    r"|redig|synthe|prepar|ecri[rst]|\bnote[rsz]?\b|resum"
+    r"|faut-il|falloir|doit-on|dev(?:r|ons)|dois-je|peux-tu|pouvez-vous|licenci|renvoy|vir(?:er|e)\b|sanction|augment|promouv|promotion|merit|embauch"
+    r"|[.?!;\n].*\w"
+)
+
+
+def is_document_question(request: str) -> bool:
+    text = fold(request.strip())
+    if not _ASKS.match(text) or _UNCLEAR.search(text):
+        return False
+    if _BUDGET.search(text):  # « pourquoi » cherche une explication, le reste peut être un calcul d'écarts
+        return text.startswith("pourquoi")
+    return _COMPANY.search(text) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class Routing:
     intent: Intent
@@ -99,6 +129,8 @@ class Routing:
 def classify(model: ChatModel, request: str, *, max_tokens: int = 30) -> Routing:
     if is_about_assistant(request):
         return Routing(Intent.ABOUT, "rule")
+    if is_document_question(request):
+        return Routing(Intent.QUESTION, "rule")
     try:
         result = model.generate_json(SUPERVISOR_PROMPT, f"Demande : {request}", SCHEMA, max_tokens=max_tokens)
     except LLMError as exc:

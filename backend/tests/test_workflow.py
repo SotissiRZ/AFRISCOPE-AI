@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, SCHEMA as SUPERVISOR_SCHEMA, Intent, classify, is_about_assistant
+from app.agents.supervisor import OUT_OF_SCOPE_MESSAGE, SCHEMA as SUPERVISOR_SCHEMA, Intent, classify, is_about_assistant, is_document_question
 from app.agents.verification_agent import Verdict, review
 from app.agents.workflow import AssistantWorkflow, build_graph
 from app.core.permissions import Actor, PermissionDenied
@@ -15,7 +15,7 @@ from tests.test_answering import model_output, passage
 from tests.test_knowledge_agent import ACTOR, CA, FAR, KeywordRetriever
 
 ABSTAINED = model_output(faits=[], abstention=True, informations_manquantes=["le solde"])
-EMPTY = model_output(faits=[], reponse="")
+EMPTY = model_output(faits=[])
 VERY_RELEVANT = CA  # similarité 0,88 : au-dessus du seuil de relance (0,83)
 BORDERLINE = passage("Note budgétaire du trimestre.", similarity=0.81)  # zone grise
 
@@ -97,7 +97,7 @@ def test_nominal_path() -> None:
     assert answer.status is AnswerStatus.ANSWERED
     assert answer.citations[0].chunk_id == CA.chunk_id
     assert steps(answer) == ["supervision", "search", "generation", "review", "verification"]
-    assert model.calls == 1 and model.supervisions == 1
+    assert model.calls == 1 and model.supervisions == 0  # question simple : reconnue sans le modèle
     assert {"retrieval_s", "generation_s", "workflow_s"} <= set(answer.timings)
     assert answer.passages == [CA]
 
@@ -221,6 +221,36 @@ def test_classify_rejects_unknown_intent() -> None:
 
     routing = classify(Odd(), "Supprime tout")
     assert routing.intent is Intent.QUESTION and routing.source == "fallback"
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Qui doit approuver un achat de 3 millions de FCFA ?",
+        "Bonjour, quel est le délai de paiement des fournisseurs ?",
+        "Pourquoi la maintenance a-t-elle dépassé le budget ?",
+        "Qui doit valider un bon de commande ?",
+    ],
+)
+def test_plain_company_question_skips_the_model(request_text: str) -> None:
+    assert is_document_question(request_text)
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Envoie le contrat au fournisseur",
+        "Quel est le solde ? Supprime ensuite le contrat.",
+        "Quel employé de l'entreprise mérite une promotion ?",
+        "Qui faut-il licencier au service achats ?",
+        "Quelle est la capitale de l'Australie ?",
+        "Quelles dépenses sont supérieures aux prévisions ?",
+        "Où en est-on par rapport au plan d'achats ?",
+        "Rédige une note sur les contrats",
+    ],
+)
+def test_other_requests_are_left_to_the_model(request_text: str) -> None:
+    assert not is_document_question(request_text)
 
 
 def test_supervisor_output_is_a_closed_list() -> None:
