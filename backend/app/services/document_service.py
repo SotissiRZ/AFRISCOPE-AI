@@ -280,7 +280,7 @@ class DocumentService:
             extracted = clean_document(self._extractor(document).extract(data))
             if not extracted.elements:
                 raise ExtractionError(
-                    "Aucun texte exploitable : PDF probablement numérisé (OCR non disponible)."
+                    "Aucun texte lisible dans ce PDF."
                     if document.file_type == "pdf"
                     else "Ce fichier ne contient aucun texte."
                 )

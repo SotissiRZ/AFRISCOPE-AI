@@ -1,11 +1,12 @@
-"""Extraction du contenu des PDF textuels (pipeline 5.1, étapes 4 et 6).
+"""Extraction du contenu des PDF (pipeline 5.1, étapes 4 à 6).
 
 Produit, page par page, une suite ordonnée d'éléments typés (titre, paragraphe,
 tableau). Les titres sont détectés par la typographie : taille de police
-supérieure au corps du texte, ou ligne courte en gras.
+supérieure au corps du texte, ou ligne courte en gras. Les pages numérisées sont d'abord
+converties en texte (`ocr.py`).
 
 Limites connues : mise en page multicolonne lue ligne à ligne, tableaux sans
-bordures traités comme du texte, PDF numérisés sans texte (OCR non encore branché).
+bordures traités comme du texte.
 """
 
 from collections import Counter
@@ -16,8 +17,10 @@ from typing import Protocol
 import pymupdf
 
 from app.ingestion.errors import InvalidFileError
+from app.ingestion.ocr import read_scans
 
 EXTRACTOR_VERSION = f"pymupdf-{pymupdf.__version__}"
+OCR_SUFFIX = "+ocr"  # ajouté à la version quand au moins une page a été lue par OCR
 
 _BOLD_FLAG = getattr(pymupdf, "TEXT_FONT_BOLD", 16)
 _HEADING_SIZE_RATIO = 1.15  # un titre est au moins 15 % plus grand que le corps
@@ -26,6 +29,15 @@ _HEADING_MAX_LINES = 3
 _MAX_HEADING_LEVELS = 6
 _MIN_TABLE_DRAWINGS = 4  # un tableau à bordures compte au moins 4 traits
 _MARGIN_RATIO = 0.08  # bandes haute et basse de la page où vivent en-têtes et pieds
+_SCAN_MAX_CHARS = 100  # une page numérisée peut porter un court tampon ou numéro en texte
+_SCAN_MIN_COVERAGE = 0.5  # part de la page occupée par des images
+# Page lue par OCR : la taille des lettres est estimée, donc variable d'une ligne à l'autre.
+_OCR_SIZE_TOLERANCE = 0.85
+_OCR_LINE_TOLERANCE = 6
+
+
+def is_ocr(extractor: str | None) -> bool:
+    return (extractor or "").endswith(OCR_SUFFIX)
 
 
 class ElementKind(StrEnum):
@@ -153,7 +165,16 @@ def _read_block(block: dict, page_number: int, page_height: float) -> _RawBlock 
     )
 
 
-def _read_tables(page: pymupdf.Page) -> tuple[list[_RawTable], list[pymupdf.Rect]]:
+def _is_scanned(page: pymupdf.Page) -> bool:
+    if len(page.get_text().strip()) >= _SCAN_MAX_CHARS:
+        return False
+    images = sum(abs(pymupdf.Rect(i["bbox"]) & page.rect) for i in page.get_image_info())
+    return images >= _SCAN_MIN_COVERAGE * abs(page.rect)
+
+
+def _read_tables(
+    page: pymupdf.Page, page_number: int, scanned: bool
+) -> tuple[list[_RawTable], list[pymupdf.Rect]]:
     # find_tables charge un modèle ONNX (~0,5 s par page) : on ne l'appelle que si la
     # page contient des tracés vectoriels, sans lesquels un tableau à bordures n'existe pas.
     if len(page.get_cdrawings()) < _MIN_TABLE_DRAWINGS:
@@ -163,15 +184,16 @@ def _read_tables(page: pymupdf.Page) -> tuple[list[_RawTable], list[pymupdf.Rect
     except Exception:  # détection best effort : ne doit pas bloquer l'extraction du texte
         return [], []
     tables, rects = [], []
+    options = {"y_tolerance": _OCR_LINE_TOLERANCE} if scanned else {}
     for table in found.tables:
         rows = tuple(
-            tuple((cell or "").strip() for cell in row) for row in table.extract()
+            tuple((cell or "").strip() for cell in row) for row in table.extract(**options)
         )
         rows = tuple(row for row in rows if any(row))
         if len(rows) < 2 or len(rows[0]) < 2:
             continue
         x0, y0, *_ = table.bbox
-        tables.append(_RawTable(page.number + 1, y0, x0, rows))
+        tables.append(_RawTable(page_number, y0, x0, rows))
         rects.append(pymupdf.Rect(table.bbox))
     return tables, rects
 
@@ -195,22 +217,26 @@ class PdfExtractor:
             title = (doc.metadata or {}).get("title") or None
             blocks: list[_RawBlock] = []
             tables: list[_RawTable] = []
-            for page in doc:
-                page_tables, table_rects = _read_tables(page)
+            scans = [page.number for page in doc if _is_scanned(page)]
+            read = pymupdf.open(stream=read_scans(data, scans), filetype="pdf") if scans else None
+            rank = {index: position for position, index in enumerate(scans)}
+            for index in range(doc.page_count):
+                page = read[rank[index]] if index in rank else doc[index]
+                page_tables, table_rects = _read_tables(page, index + 1, index in rank)
                 tables.extend(page_tables)
                 content = page.get_text("dict", flags=pymupdf.TEXT_MEDIABOX_CLIP, sort=True)
                 for block in content["blocks"]:
                     if block.get("type") != 0 or _inside_any(block, table_rects):
                         continue
-                    raw = _read_block(block, page.number + 1, page.rect.height)
+                    raw = _read_block(block, index + 1, page.rect.height)
                     if raw is not None:
                         blocks.append(raw)
             page_count = doc.page_count
 
         return ExtractedDocument(
-            pages=_assemble_pages(page_count, blocks, tables),
+            pages=_assemble_pages(page_count, blocks, tables, _OCR_SIZE_TOLERANCE if scans else 1),
             title=title.strip() if title else None,
-            extractor=self.version,
+            extractor=self.version + (OCR_SUFFIX if scans else ""),
         )
 
 
@@ -236,13 +262,17 @@ def _is_heading_candidate(block: _RawBlock, body: float) -> bool:
 
 
 def _assemble_pages(
-    page_count: int, blocks: list[_RawBlock], tables: list[_RawTable]
+    page_count: int, blocks: list[_RawBlock], tables: list[_RawTable], size_tolerance: float
 ) -> tuple[ExtractedPage, ...]:
     body = _body_size(blocks)
     headings = {id(b) for b in blocks if _is_heading_candidate(b, body)}
     # Plus la police est grande, plus le niveau est haut (1 = titre principal).
-    heading_sizes = sorted({b.size for b in blocks if id(b) in headings}, reverse=True)
-    level_of = {size: min(i + 1, _MAX_HEADING_LEVELS) for i, size in enumerate(heading_sizes)}
+    level_of: dict[float, int] = {}
+    level, level_size = 0, float("inf")
+    for size in sorted({b.size for b in blocks if id(b) in headings}, reverse=True):
+        if size < level_size * size_tolerance:
+            level, level_size = min(level + 1, _MAX_HEADING_LEVELS), size
+        level_of[size] = level
 
     positioned: dict[int, list[tuple[float, float, Element]]] = {
         n: [] for n in range(1, page_count + 1)

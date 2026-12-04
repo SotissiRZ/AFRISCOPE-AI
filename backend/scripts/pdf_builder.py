@@ -129,6 +129,17 @@ class PdfBuilder:
             self._y += size * (LINE_GAP - 1)
 
 
+def scanned_pdf(data: bytes, dpi: int = 200, angle: float = 0.8) -> bytes:
+    """Même document sous forme d'images un peu penchées, comme à la sortie d'un scanner."""
+    scan = pymupdf.open()
+    for page in pymupdf.open(stream=data, filetype="pdf"):
+        matrix = pymupdf.Matrix(dpi / 72, dpi / 72).prerotate(angle)
+        image = page.get_pixmap(matrix=matrix, colorspace=pymupdf.csGRAY).tobytes("jpeg", jpg_quality=70)
+        new = scan.new_page(width=page.rect.width, height=page.rect.height)
+        new.insert_image(new.rect, stream=image)
+    return scan.tobytes()
+
+
 def encrypted_pdf(password: str = "secret") -> bytes:
     doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "Contenu protégé")

@@ -15,7 +15,7 @@ from app.database.models import (
     ProcessingStatus,
 )
 from app.ingestion.errors import UnsupportedFileError
-from app.ingestion.extractor import ExtractedDocument
+from app.ingestion.extractor import ExtractedDocument, is_ocr
 from app.services.document_service import (
     GENERIC_ERROR,
     DocumentNotFound,
@@ -24,7 +24,7 @@ from app.services.document_service import (
 )
 from app.rag.embeddings import HashingEmbedder
 from app.services.storage import LocalFileStorage
-from scripts.pdf_builder import PdfBuilder
+from scripts.pdf_builder import PdfBuilder, scanned_pdf
 from tests.factories import make_actor, make_department, make_org
 
 pytestmark = pytest.mark.db
@@ -160,16 +160,28 @@ def test_invalid_file_creates_nothing_but_is_audited(db_session, service) -> Non
     assert count(db_session, AuditLog, AuditLog.organization_id == org.id, AuditLog.action == "document.rejected") == 1
 
 
-def test_scanned_pdf_is_marked_as_error(db_session, service) -> None:
+def test_pdf_without_text_is_marked_as_error(db_session, service) -> None:
     actor = make_actor(db_session, make_org(db_session))
-    scanned = PdfBuilder(page_numbers=False).blank_page().blank_page().build()
+    blank = PdfBuilder(page_numbers=False).blank_page().blank_page().build()
 
-    result = service.ingest(actor, "scan.pdf", scanned)
+    result = service.ingest(actor, "vide.pdf", blank)
 
     assert result.status is ProcessingStatus.ERROR
-    assert "OCR" in result.document.error_message
+    assert result.document.error_message == "Aucun texte lisible dans ce PDF."
     assert count(db_session, DocumentChunk, DocumentChunk.document_id == result.document.id) == 0
     assert actions(db_session, result.document.id)[-1] == "document.failed"
+
+
+def test_scanned_pdf_is_read_and_marked(db_session, service) -> None:
+    actor = make_actor(db_session, make_org(db_session))
+    pdf = PdfBuilder().paragraph("Le solde de trésorerie est de 38 400 000 FCFA.").build()
+
+    result = service.ingest(actor, "scan.pdf", scanned_pdf(pdf))
+
+    assert result.status is ProcessingStatus.INDEXED
+    [chunk] = db_session.scalars(select(DocumentChunk).where(DocumentChunk.document_id == result.document.id))
+    assert "38 400 000 FCFA" in chunk.content
+    assert is_ocr(chunk.extra_metadata["extractor"])
 
 
 def test_unexpected_failure_hides_internal_details(db_session, storage, report_pdf) -> None:

@@ -27,6 +27,8 @@ cryptography==51.0.0
 pymupdf==2.2
 openpyxl==3.1.5  # Excel
 python-docx==1.2.0  # Word
+numpy==2.5.5  # images des pages numérisées
+scipy==1.18.1
 
 # RAG : embeddings (intfloat/multilingual-e5-base)
 torch==2.15.0+cpu
