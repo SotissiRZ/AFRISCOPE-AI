@@ -16,11 +16,14 @@ export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSour
   const { details, citations } = message;
   const status = details.status ? STATUS[details.status] : undefined;
   const facts = details.facts ?? [];
+  // La réponse est souvent la suite des faits : ils s'affichent alors une seule fois, avec leurs sources.
+  const statements = [...facts, ...(details.deductions ?? [])].map((item) => item.text).join("\n");
+  const listed = facts.length > 0 && message.content === statements;
   const verified = facts.filter((fact) => fact.verified).length;
   return (
     <article className="answer">
       {status ? <span className={`chip ${status.tone}`}>{status.label}</span> : null}
-      <p className="text">{typeset(message.content)}</p>
+      {listed ? <Statements items={facts} citations={citations} onOpen={onOpen} /> : <p className="text">{typeset(message.content)}</p>}
       {facts.length ? (
         <p className="proof">
           <i className={`dot ${verified === facts.length ? "ok" : "warn"}`} aria-hidden="true" />
@@ -28,7 +31,7 @@ export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSour
           {citations.length} source{citations.length > 1 ? "s" : ""}
         </p>
       ) : null}
-      <Statements title="Faits" items={details.facts} citations={citations} onOpen={onOpen} />
+      {listed ? null : <Statements title="Faits" items={facts} citations={citations} onOpen={onOpen} />}
       <Statements title="Déductions" items={details.deductions} citations={citations} onOpen={onOpen} />
       <Notes title="Contradictions entre sources" items={details.contradictions} />
       <Notes title="Informations manquantes" items={details.missing_information} />
@@ -51,13 +54,13 @@ export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSour
 }
 
 function Statements({ title, items, citations, onOpen }: {
-  title: string; items?: Statement[]; citations: Citation[]; onOpen: OpenSource;
+  title?: string; items?: Statement[]; citations: Citation[]; onOpen: OpenSource;
 }) {
   if (!items?.length) return null;
   return (
     <>
-      <h3>{title}</h3>
-      <ul className="facts">
+      {title ? <h3>{title}</h3> : null}
+      <ul className={title ? "facts" : "facts main"}>
         {items.map((item, index) => (
           <li key={index}>
             <span>
