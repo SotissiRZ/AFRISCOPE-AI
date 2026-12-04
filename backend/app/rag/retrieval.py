@@ -25,6 +25,7 @@ from app.database.models import (
     DocumentChunk,
     ProcessingStatus,
 )
+from app.ingestion.extractor import is_ocr
 from app.rag.embeddings import Embedder
 
 DEFAULT_CANDIDATES = 20  # passages récupérés par chaque recherche avant fusion
@@ -51,6 +52,7 @@ class RetrievedPassage:
     similarity: float | None  # similarité cosinus à la question, entre -1 et 1
     vector_rank: int | None
     lexical_rank: int | None
+    scanned: bool = False  # document lu par OCR
 
 
 def reciprocal_rank_fusion(
@@ -190,6 +192,7 @@ class HybridRetriever:
                     similarity=float(row.similarity) if row.similarity is not None else None,
                     vector_rank=vector_rank.get(cid),
                     lexical_rank=lexical_rank.get(cid),
+                    scanned=is_ocr(chunk.extra_metadata.get("extractor")),
                 )
             )
         return passages

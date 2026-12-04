@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.permissions import Actor
-from app.rag.answering import AnswerStatus, Citation, RagAnswer, Statement, Table
+from app.rag.answering import AnswerStatus, Citation, RagAnswer, Statement, Table, scan_warnings
 from app.rag.llm import ChatModel, LLMError
 from app.tools.calculation_tools import Assessment, BudgetLine, fold, format_number
 from app.tools.finance_tools import BudgetTable, BudgetVarianceTool, ListBudgetTablesTool
@@ -182,5 +182,6 @@ def write_analysis(table: BudgetTable) -> RagAnswer:
                 ),
             )
         ],
-        warnings=[f"Écart à confirmer dans le document, {ln.label} : {issue}" for ln in lines for issue in ln.issues],
+        warnings=[f"Écart à confirmer dans le document, {ln.label} : {issue}" for ln in lines for issue in ln.issues]
+        + scan_warnings(s.filename for s in table.sources if s.scanned),
     )

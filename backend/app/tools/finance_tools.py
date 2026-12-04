@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.access import access_clause
 from app.core.permissions import Actor, Permission, PermissionDenied, has_permission
 from app.database.models import Document, DocumentChunk, ProcessingStatus
+from app.ingestion.extractor import is_ocr
 from app.tools.calculation_tools import BudgetLine, ParsedTable, parse_budget_tables
 from app.tools.registry import Tool, ToolArguments
 
@@ -31,6 +32,7 @@ class TableSource:
     page_start: int | None
     page_end: int | None
     section_title: str | None
+    scanned: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +103,7 @@ class BudgetReader:
                 page_start=chunk.page_number,
                 page_end=chunk.extra_metadata.get("page_end", chunk.page_number),
                 section_title=chunk.section_title,
+                scanned=is_ocr(chunk.extra_metadata.get("extractor")),
             )
             parsed = parse_budget_tables(chunk.content)
             for position, table in enumerate(parsed):

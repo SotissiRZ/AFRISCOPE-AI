@@ -11,6 +11,7 @@ Chaîne de confiance :
 import re
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -256,6 +257,12 @@ def _strings(values: Any) -> list[str]:
     return [str(v).strip() for v in values or [] if str(v).strip()] if isinstance(values, list) else []
 
 
+def scan_warnings(filenames: Iterable[str]) -> list[str]:
+    """La lecture d'un document numérisé se trompe parfois d'un chiffre, sans trace visible."""
+    names = ", ".join(dict.fromkeys(filenames))
+    return [f"Document numérisé, chiffres à vérifier sur l'original : {names}."] if names else []
+
+
 def validate_answer(data: dict[str, Any], passages: list[RetrievedPassage]) -> RagAnswer:
     facts = [s for s in (_check_statement(r, passages) for r in data.get("faits", [])) if s]
     deductions = [s for s in (_check_statement(r, passages) for r in data.get("deductions", [])) if s]
@@ -281,6 +288,8 @@ def validate_answer(data: dict[str, Any], passages: list[RetrievedPassage]) -> R
         warnings.append("La réponse contient des chiffres absents des sources : " + ", ".join(unsupported))
 
     abstained = bool(data.get("abstention")) or not (facts or deductions)
+    if not abstained:
+        warnings += scan_warnings(passages[n - 1].filename for n in used if passages[n - 1].scanned)
     missing_information = _strings(data.get("informations_manquantes"))
     # Sortie vide sans abstention déclarée : défaillance du décodage contraint, pas un
     # vrai « je ne sais pas ». On s'abstient par prudence, mais la trace le distingue.

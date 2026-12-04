@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import replace
 
 import pytest
 
@@ -106,6 +107,17 @@ def test_prompt_neutralizes_tags_injected_by_documents() -> None:
 
 
 # --- Vérification de la réponse ---------------------------------------------------------
+
+
+def test_figures_from_a_scanned_source_are_to_be_checked() -> None:
+    passages = [replace(PASSAGES[0], scanned=True), PASSAGES[1]]
+    fact = "Le résultat d'exploitation s'établit à 61 740 000 FCFA."
+
+    cited = validate_answer({"faits": [{"enonce": "Le budget est dépassé.", "sources": [1]}]}, passages)
+    other = validate_answer({"faits": [{"enonce": fact, "sources": [2]}]}, passages)
+
+    assert cited.warnings == ["Document numérisé, chiffres à vérifier sur l'original : rapport.pdf."]
+    assert other.warnings == []
 
 
 def test_valid_fact_is_verified_and_cited() -> None:

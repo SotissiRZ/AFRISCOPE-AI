@@ -84,6 +84,14 @@ def test_whole_budget_is_computed_without_generating_text() -> None:
     assert "21 600 000" not in str(answer.trace)  # aucun montant dans le journal
 
 
+def test_scanned_table_is_to_be_checked() -> None:
+    table = budget_table()
+    source = dataclasses.replace(table.sources[0], scanned=True)
+    scanned = dataclasses.replace(table, sources=(source,))
+    assert "numérisé" in ask(AnalysisModel(choice(ALL)), scanned).warnings[0]
+    assert ask(AnalysisModel(choice(ALL)), table).warnings == []
+
+
 def test_selected_lines_only() -> None:
     answer = ask(AnalysisModel(choice(SOME, "Transport et carburant")), budget_table())
     assert [f.text.split(" :")[0] for f in answer.facts] == ["Transport et carburant"]
