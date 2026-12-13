@@ -69,7 +69,7 @@ class OllamaChatModel:
             # Qwen3 : le mode « réflexion » triple la latence sur CPU pour un gain
             # faible quand la réponse figure dans les sources fournies.
             "think": False,
-            "keep_alive": "15m",
+            "keep_alive": "1h",  # recharger le modèle retarde la réponse suivante
             "options": self._options(max_tokens),
         }
         start = time.perf_counter()
