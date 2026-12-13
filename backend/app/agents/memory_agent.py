@@ -8,7 +8,7 @@ actuels de l'utilisateur.
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.agents.sales_agent import is_sales_request
 from app.agents.supervisor import is_about_assistant, is_document_question
@@ -34,6 +34,7 @@ class Understanding:
     source: str  # "rule" : déjà complète ; "model" ; "fallback" : panne, question gardée telle quelle
     changed: bool = False
     about_conversation: bool = False  # « on travaillait sur quoi ? » : la réponse est dans les échanges
+    unclear: bool = False  # « ce dossier », sans que rien ne dise lequel : mieux vaut demander
     duration_s: float = 0.0
     error: str | None = None
 
@@ -60,6 +61,7 @@ Exemples, après « Quel est le loyer du siège en 2025 ? » :
 - « Pourquoi a-t-il augmenté ? » : {"suite": true, "question": "Pourquoi le loyer du siège a-t-il augmenté en 2025 ?"}
 - « Et l'entrepôt ? » : {"suite": true, "question": "Quel est le loyer de l'entrepôt en 2025 ?"}
 - « Faut-il un accord dans ce cas ? » : {"suite": true, "question": "Faut-il un accord pour le loyer du siège ?"}
+- « Que peux-tu me dire sur ce dossier ? » ou « Parle-moi de ce sujet » : {"suite": true, "question": "Que disent les documents sur le loyer du siège en 2025 ?"}
 - « Fais une note là-dessus » : {"suite": true, "question": "Rédige une note sur le loyer du siège en 2025"}
 - « Qui dirige le service achats ? » : {"suite": false}"""
 
@@ -95,8 +97,22 @@ _REFERS = re.compile(
     r"|\b(?:qui|quand|comment|pourquoi|ou|peut-on|faut-il|doit) (?:l'|les? |la )\w+(?: t-| ?\?|$)"
 )
 
+# Demande dont le sujet entier est un renvoi : cherchée telle quelle, elle ramène un passage au hasard.
+_VAGUE = re.compile(
+    r"\b(?:de|du|sur|a propos de|concernant|au sujet de) (?:ce|cette|cet) (?:dossier|sujet|affaire|theme|point|document)\W*$"
+    r"|\b(?:la-dessus|de (?:ca|cela)|sur (?:ca|cela))\W*$"
+)
+UNCLEAR_MESSAGE = (
+    "De quel dossier ou de quel sujet parlez-vous ? Précisez-le dans votre question, "
+    "par exemple : « Que disent les documents sur le contrat de transport ? »"
+)
+
 # Résultats recopiés de la réponse précédente à la fin de la demande (« : Achats +24 800 000… »).
 _COPIED = re.compile(r"\s+: .*\d.*$", re.DOTALL)
+
+
+def is_about_conversation(question: str) -> bool:
+    return _CONVERSATION.search(fold(question)) is not None
 
 
 def is_complete(question: str) -> bool:
@@ -138,7 +154,14 @@ def _message(question: str, history: Sequence[Exchange]) -> str:
 
 
 def understand(model: ChatModel, question: str, history: Sequence[Exchange]) -> Understanding:
-    if _CONVERSATION.search(fold(question)):
+    found = _understand(model, question, history)
+    if not found.changed and not found.about_conversation and _VAGUE.search(fold(question)):
+        return replace(found, unclear=True)
+    return found
+
+
+def _understand(model: ChatModel, question: str, history: Sequence[Exchange]) -> Understanding:
+    if is_about_conversation(question):
         return Understanding(question, "rule", about_conversation=True)
     if not history or is_complete(question):
         return Understanding(question, "rule")

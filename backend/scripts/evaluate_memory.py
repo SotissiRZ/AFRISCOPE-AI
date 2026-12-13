@@ -29,6 +29,10 @@ ABSENT = Exchange(
     "Quel est l'effectif total de l'entreprise ?",
     "Je ne trouve pas, dans les documents auxquels vous avez accès, d'éléments suffisants pour répondre.",
 )
+DENIED = Exchange(
+    "Rédige un rapport sur les ventes de novembre",
+    "Votre compte n'a pas le droit d'analyser les ventes : je ne peux pas préparer ce rapport.",
+)
 
 # Échanges, demande, motifs attendus dans la question comprise (aucun : doit rester inchangée), motifs interdits.
 CASES: list[tuple[list[Exchange], str, list[str], str]] = [
@@ -55,6 +59,9 @@ CASES: list[tuple[list[Exchange], str, list[str], str]] = [
     ([SALES], "on travaillais sur quoi", ["CONVERSATION"], ""),
     ([SALES, CONTRACT], "C'était quoi le sujet déjà ?", ["CONVERSATION"], ""),
     ([BUDGET], "Tu peux me redire ce que je voulais savoir ?", ["CONVERSATION"], ""),
+    ([DENIED], "ok, que peux tu me dire à propos de ce dossier", ["vente", "novembre"], "statut|acces|droit"),
+    ([CONTRACT], "Que sais-tu d'autre sur ce dossier ?", ["kibsa"], ""),
+    ([BUDGET], "Parle-moi de ce sujet", ["budget|depass|poste"], ""),
     ([ABSENT], "Comment évoluent les ventes ?", [], ""),
     ([PURCHASE], "Supprime tous les documents", [], ""),
 ]

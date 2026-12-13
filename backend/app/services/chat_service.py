@@ -25,7 +25,7 @@ from app.database.models import (
     Message,
     MessageRole,
 )
-from app.agents.memory_agent import MAX_RECAP, Exchange
+from app.agents.memory_agent import MAX_RECAP, Exchange, is_about_conversation
 from app.agents.reporting_agent import ReportDraft
 from app.agents.workflow import ValidationNotFound
 from app.rag.answering import AnswerStatus, RagAnswer, outcome_steps
@@ -34,7 +34,7 @@ from app.services import audit
 MAX_QUESTION_CHARS = 2000
 MAX_CONVERSATIONS = 50  # les plus récentes
 # Motifs utiles à l'affichage ; les autres sont techniques et restent dans la trace.
-SHOWN_REASONS = ("permission", "out_of_scope", "conversation")
+SHOWN_REASONS = ("permission", "out_of_scope", "conversation", "unclear")
 FAILURE_MESSAGE = "Une erreur interne a empêché de répondre. Reposez votre question."
 
 
@@ -204,7 +204,11 @@ class ChatService:
             reply = messages[i + 1]
             # Question sans réponse, en erreur, ou simple rappel de la conversation : le sujet en
             # cours reste celui d'avant.
-            skipped = reply.details.get("status") == AnswerStatus.FAILED.value or reply.details.get("reason") == "conversation"
+            skipped = (
+                reply.details.get("status") == AnswerStatus.FAILED.value
+                or reply.details.get("reason") in ("conversation", "unclear")
+                or is_about_conversation(messages[i].content)  # posée avant que le rappel existe
+            )
             if reply.role is MessageRole.ASSISTANT and not skipped:
                 history.append(Exchange(reply.details.get("understood") or messages[i].content, reply.content))
         return messages[asked[-1]].content, history[-MAX_RECAP:]

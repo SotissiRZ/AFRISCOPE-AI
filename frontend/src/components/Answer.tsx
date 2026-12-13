@@ -14,6 +14,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
 const REASONS: typeof STATUS = {
   permission: { label: "Droits insuffisants", tone: "warn" },
   out_of_scope: { label: "Demande non prise en charge", tone: "warn" },
+  unclear: { label: "Précision demandée", tone: "warn" },
 };
 
 type OpenSource = (source: Opened) => void;

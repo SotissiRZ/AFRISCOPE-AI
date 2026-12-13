@@ -147,3 +147,34 @@ def test_a_reminder_does_not_replace_the_current_subject(db_session) -> None:
     chat.ask(actor, "on travaillait sur quoi ?", conversation_id=conversation)
     chat.ask(actor, "Et en mars ?", conversation_id=conversation)
     assert "travaillait" not in model.read[0] and "Quel est le chiffre d'affaires ?" in model.read[0]
+
+
+@pytest.mark.parametrize("history", [[], [SALES]])
+def test_a_vague_request_is_clarified_instead_of_searched(history) -> None:
+    model = MemoryModel({"suite": False}, model_output())
+    answer = workflow([CA], model).answer(ACTOR, "ok, que peux tu me dire à propos de ce dossier", history)
+    assert answer.status is AnswerStatus.ABSTAINED and answer.reason == "unclear"
+    assert "De quel dossier" in answer.answer and answer.citations == [] and model.asked == []
+
+
+def test_a_vague_request_follows_the_current_subject() -> None:
+    found = understand(MemoryModel(follow_up()), "Dis-moi tout sur ce dossier", [SALES])
+    assert (found.question, found.unclear) == (COMPLETE, False)
+
+
+def test_a_named_file_is_not_vague() -> None:
+    assert not understand(MemoryModel({"suite": False}), "Que sais-tu de ce dossier Kibsa Transports ?", [SALES]).unclear
+
+
+@pytest.mark.db
+def test_an_old_question_about_the_conversation_is_not_a_subject(db_session) -> None:
+    """Échange enregistré avant le rappel : le moteur avait répondu « je ne trouve pas »."""
+    actor = make_actor(db_session, make_org(db_session), RoleName.EMPLOYEE)
+    chat = ChatService(db_session, workflow([CA], MemoryModel({})))
+    _, conversation = chat.ask(actor, "Quel est le chiffre d'affaires ?")
+    chat.ask(actor, "on travaillais sur quoi", conversation_id=conversation)
+    old = chat.messages(chat.conversation(actor, conversation))[-1]
+    old.details = {"status": "abstained"}
+    db_session.commit()
+    reminder, _ = chat.ask(actor, "on travaillais sur quoi", conversation_id=conversation)
+    assert "Quel est le chiffre d'affaires ?" in reminder.answer and "travaillais" not in reminder.answer

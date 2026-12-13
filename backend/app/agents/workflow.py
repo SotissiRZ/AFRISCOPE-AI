@@ -43,7 +43,7 @@ from langgraph.types import Command, interrupt
 
 from app.agents.finance_agent import analyze_budget, is_budget_report
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
-from app.agents.memory_agent import Exchange, recap, understand
+from app.agents.memory_agent import UNCLEAR_MESSAGE, Exchange, recap, understand
 from app.agents.reporting_agent import ReportDraft, draft_report, report_subject
 from app.agents.sales_agent import analyze_sales
 from app.agents.supervisor import ABOUT_MESSAGE, OUT_OF_SCOPE_MESSAGE, Intent, Routing, classify
@@ -163,7 +163,7 @@ def recall(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
     """Complète une question de suite, ou répond si elle porte sur la conversation elle-même."""
     ctx = runtime.context
     found = understand(ctx.model, state["question"], ctx.history)
-    if not ctx.history and not found.about_conversation:
+    if not ctx.history and not found.about_conversation and not found.unclear:
         return {}
     step: dict[str, Any] = {
         "step": "recall", "source": found.source, "changed": found.changed, "duration_s": round(found.duration_s, 3)
@@ -174,6 +174,9 @@ def recall(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
     if found.about_conversation:
         step["about_conversation"] = True
         update["answer"] = RagAnswer(status=AnswerStatus.ANSWERED, answer=recap(ctx.history), reason="conversation")
+    if found.unclear:
+        step["unclear"] = True
+        update["answer"] = RagAnswer(status=AnswerStatus.ABSTAINED, answer=UNCLEAR_MESSAGE, reason="unclear")
     if found.changed:
         update |= {"question": found.question, "understood": found.question}
     return update
