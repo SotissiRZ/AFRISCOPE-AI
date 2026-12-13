@@ -1,5 +1,6 @@
 """Métriques de comparaison entre la chaîne RAG simple et un agent (cahier 13)."""
 
+import re
 from collections.abc import Collection, Hashable, Sequence
 
 
@@ -22,3 +23,12 @@ def is_correct(
     if not answerable:
         return not answered
     return answered and part_coverage(cited, parts) == 1.0
+
+
+def is_computed_answer(computed: tuple[str, str] | None, text: str, filenames: Collection[str]) -> bool:
+    """Réponse calculée par le code : cite le fichier de données attendu et donne le bon montant."""
+    if computed is None:
+        return False
+    prefix, amount = computed
+    exact = rf"(?<!\d)(?<!\d ){re.escape(amount)}(?! ?\d)"
+    return any(name.startswith(prefix) for name in filenames) and bool(re.search(exact, " ".join(text.split())))

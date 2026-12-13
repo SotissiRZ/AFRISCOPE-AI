@@ -1,4 +1,4 @@
-from app.evaluation.agent_metrics import is_correct, part_coverage
+from app.evaluation.agent_metrics import is_computed_answer, is_correct, part_coverage
 from app.evaluation.test_dataset import COMPOSITE_QUESTIONS, QUESTIONS
 
 PARTS = [{"tresorerie-1", "tresorerie-2"}, {"achats-1"}]
@@ -29,3 +29,13 @@ def test_dataset_groups() -> None:
     for q in COMPOSITE_QUESTIONS:
         assert len(q.groups) == 2 and q.answerable
         assert set(q.relevant) == {s for part in q.parts for s in part}
+
+
+def test_computed_answer_needs_the_right_file_and_amount() -> None:
+    expected = ("Ventes", "472 500 000")
+    text = "Ventes, janvier à mars 2026 : 472\u202f500\u202f000."
+    assert is_computed_answer(expected, text, ["Ventes.csv"])
+    assert not is_computed_answer(expected, text, ["Rapport.pdf"])
+    assert not is_computed_answer(expected, "Ventes : 1 472 500 000.", ["Ventes.csv"])
+    assert not is_computed_answer(expected, "Ventes : 467 900 000.", ["Ventes.csv"])
+    assert not is_computed_answer(None, text, ["Ventes.csv"])

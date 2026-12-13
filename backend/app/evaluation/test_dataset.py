@@ -27,6 +27,9 @@ class EvalQuestion:
     # Question en plusieurs parties : sections acceptables pour chaque partie. Une
     # réponse complète doit s'appuyer sur au moins une section de chaque partie.
     parts: tuple[tuple[Section, ...], ...] = field(default=())
+    # Réponse calculée aussi acceptée : (préfixe du fichier de données, montant attendu).
+    # À part de `relevant`, qui sert aux mesures de recherche de passages.
+    computed: tuple[str, str] | None = None
 
     @property
     def answerable(self) -> bool:
@@ -56,7 +59,8 @@ BAOBAB_CODIR = "CR comité de direction"
 QUESTIONS: tuple[EvalQuestion, ...] = (
     # --- Kora Négoce ---------------------------------------------------------------
     EvalQuestion("kora", "Quel est le chiffre d'affaires du premier trimestre 2026 ?", A,
-                 ((RAPPORT, "1. Synthèse"), (RAPPORT, "2. Budget et réalisation"))),
+                 ((RAPPORT, "1. Synthèse"), (RAPPORT, "2. Budget et réalisation")),
+                 computed=("Ventes 2025-2026", "472 500 000")),
     EvalQuestion("kora", "Pourquoi le poste transport et carburant dépasse-t-il le budget ?", A,
                  ((RAPPORT, "2.1 Analyse des écarts"),)),
     EvalQuestion("kora", "Quel est le solde de trésorerie au 31 mars 2026 ?", A,

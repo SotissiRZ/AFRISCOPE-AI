@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import REPO_ROOT, get_settings
 from app.database.connection import get_session_factory
-from app.evaluation.agent_metrics import is_correct, part_coverage
+from app.evaluation.agent_metrics import is_computed_answer, is_correct, part_coverage
 from app.evaluation.test_dataset import COMPOSITE_QUESTIONS, QUESTIONS, EvalQuestion
 from app.rag.answering import AnswerStatus
 from app.rag.embeddings import get_embedder
@@ -59,12 +59,9 @@ def run_one(system, actor, question: EvalQuestion, parts: list[set]) -> dict:
     duration = time.perf_counter() - start
     cited = {c.chunk_id for c in answer.citations}
     stop = next((s for s in answer.trace if s["step"] == "stop"), {})
-    correct = is_correct(
-        answerable=question.answerable,
-        answered=answer.status is AnswerStatus.ANSWERED,
-        cited=cited,
-        parts=parts,
-    )
+    answered = answer.status is AnswerStatus.ANSWERED
+    computed = answered and is_computed_answer(question.computed, answer.answer, [c.filename for c in answer.citations])
+    correct = computed or is_correct(answerable=question.answerable, answered=answered, cited=cited, parts=parts)
     generations = [s for s in answer.trace if s["step"] == "generation" and "attempt" in s]
     retried = len(generations) > 1
     supervision = next((s for s in answer.trace if s["step"] == "supervision"), {})
@@ -84,7 +81,7 @@ def run_one(system, actor, question: EvalQuestion, parts: list[set]) -> dict:
         "correct_without_retry": (not question.answerable) if retried else correct,
         "retry_s": round(sum(s["duration_s"] for s in generations[1:]), 1),
         "best_similarity": round(max((p.similarity for p in answer.passages), default=0.0), 3),
-        "context_coverage": part_coverage({p.chunk_id for p in answer.passages}, parts) if parts else None,
+        "context_coverage": part_coverage({p.chunk_id for p in answer.passages}, parts) if parts and not computed else None,
         "passages": len(answer.passages),
         "searches": sum(s["step"] == "search" for s in answer.trace) or 1,
         "decisions": sum(s["step"] == "decision" for s in answer.trace),
@@ -110,7 +107,7 @@ def summarize(rows: list[dict]) -> None:
         stops = Counter(r["stop"] for r in mine if r["stop"])
         print(
             f"| {name} | {score(mine)} | {score(simple)} | {score(multi)} "
-            f"| {statistics.mean(coverage):.2f} | {statistics.mean(r['decisions'] for r in mine):.1f} "
+            f"| {f'{statistics.mean(coverage):.2f}' if coverage else '-'} | {statistics.mean(r['decisions'] for r in mine):.1f} "
             f"| {statistics.mean(r['duration_s'] for r in mine):.0f} s "
             f"| {', '.join(f'{k} {v}' for k, v in stops.most_common()) or '-'} |"
         )
