@@ -1,7 +1,8 @@
 # Phase 8 : stabilisation
 
 Livrable du cahier des charges (section 11) : un MVP démontrable. Les 13 critères
-d'acceptation sont remplis. Mesures du 2026-12-03, `qwen3:4b` sur CPU.
+d'acceptation sont remplis. Mesures du 2026-12-03, `qwen3:4b` sur CPU ; évaluation de
+l'assistant et tests refaits le 2026-12-13.
 
 ## Critères d'acceptation (cahier, section 14)
 
@@ -26,19 +27,26 @@ automatiques de `backend/tests`.
 
 ## Évaluation de l'assistant
 
-| Mesure | Résultat |
-|---|---|
-| Réponses correctes, abstentions comprises | 27/28 |
-| Questions simples | 23/24 |
-| Questions en deux parties | 4/4 |
-| Durée moyenne | 119 s, en partie ralentie par d'autres travaux sur la machine |
+| Mesure | 3 décembre | 13 décembre |
+|---|---|---|
+| Réponses correctes, abstentions comprises | 27/28 | 28/28 |
+| Questions simples | 23/24 | 24/24 |
+| Questions en deux parties | 4/4 | 4/4 |
+| Durée moyenne | 119 s | 95 s |
+| Réponse la plus longue | 280 s | 198 s |
 
-L'erreur : à « Le risque de change est-il important ? », le modèle s'abstient alors qu'il a le
-bon passage. Il avait répondu juste aux deux évaluations précédentes du workflow : c'est la
-variabilité décrite au point 4 de [decisions.md](decisions.md). Une abstention à tort fait
-perdre du temps, mais n'affiche rien de faux.
+- **Durées** : celles du 3 décembre étaient en partie ralenties par d'autres travaux sur la machine ;
+  l'écart ne mesure donc pas un gain de vitesse.
+- **Variabilité** : le 3 décembre, le modèle s'était abstenu à tort sur « Le risque de change est-il
+  important ? ». Il y répond juste cette fois, sans relance. C'est la variabilité décrite au point 4
+  de [decisions.md](decisions.md) : 28/28 ne garantit pas un sans-faute à chaque passage.
+- **Faits non vérifiés** : trois réponses sur l'approbation d'un achat ou d'une dépense contiennent
+  chacune un fait marqué « Non vérifié ». Elles comptent comme correctes, car la mesure contrôle la
+  source citée, pas chaque détail.
+- **Chiffre d'affaires** : la réponse est désormais calculée sur le fichier des ventes. L'évaluation
+  l'accepte si elle cite ce fichier et donne le montant du rapport financier (472 500 000).
 
-Résultats bruts : `data/evaluation/agent_20261203_1531.json`.
+Résultats bruts : `data/evaluation/agent_20261203_1531.json` et `agent_20261213_1611.json`.
 
 ## Sécurité
 
@@ -48,7 +56,7 @@ Résultats bruts : `data/evaluation/agent_20261203_1531.json`.
 - **Dépendances** : `npm audit` ne signale rien. `pip-audit` a trouvé des failles dans
   `setuptools` 78.1, remplacé par la version 84.2.1. `torch` (version CPU) n'est pas couvert
   par `pip-audit`.
-- **Tests** : 330 réussis, dont les droits par rôle et l'isolation entre organisations.
+- **Tests** : 454 réussis, dont les droits par rôle et l'isolation entre organisations.
 
 ## Installation neuve
 
