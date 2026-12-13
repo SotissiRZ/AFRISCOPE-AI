@@ -224,3 +224,10 @@ def test_nominal_answer_carries_model_and_timings() -> None:
     assert answer.status is AnswerStatus.ANSWERED
     assert answer.model == "fake-llm"
     assert set(answer.timings) == {"retrieval_s", "generation_s"}
+
+
+def test_a_written_date_proves_the_same_date_in_figures_only() -> None:
+    source = [passage("Le contrat AssurFlotte arrive à échéance le 1er avril 2026.")]
+    for day, verified in (("01/04/2026", True), ("01/05/2026", False)):
+        facts = [{"enonce": f"Le contrat AssurFlotte finit le {day}.", "sources": [1]}]
+        assert validate_answer(model_output(faits=facts), source).facts[0].verified is verified

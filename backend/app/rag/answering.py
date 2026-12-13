@@ -219,6 +219,9 @@ def build_user_prompt(question: str, passages: list[RetrievedPassage]) -> str:
 
 _NUMBER = re.compile(r"\d+(?:[ \u00a0\u202f.]\d{3})*(?:,\d+)?")
 _DIGIT_SEPARATOR = re.compile(r"(?<=\d)[ \u00a0\u202f.](?=\d{3})")
+_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+           "novembre", "décembre")
+_DATE = re.compile(rf"\b(\d{{1,2}})(?:er)?\s+({'|'.join(_MONTHS)})\s+(\d{{4}})\b", re.IGNORECASE)
 
 
 def _normalize_numbers(text: str) -> str:
@@ -231,7 +234,9 @@ def _numbers(text: str) -> set[str]:
 
 
 def _missing_numbers(statement: str, sources_text: str) -> list[str]:
-    normalized = _normalize_numbers(sources_text)
+    # « 30 avril 2026 » dans la source prouve aussi « 30/04/2026 » dans la réponse.
+    dates = " ".join(f"{int(d):02}/{_MONTHS.index(m.lower()) + 1:02}/{y}" for d, m, y in _DATE.findall(sources_text))
+    normalized = f"{_normalize_numbers(sources_text)} {dates}"
     return sorted(n for n in _numbers(statement) if n not in normalized)
 
 
