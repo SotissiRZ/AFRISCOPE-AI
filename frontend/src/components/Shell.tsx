@@ -7,6 +7,7 @@ import { CommandBar } from "@/components/CommandBar";
 import { Icon, type IconName } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { PasswordForm } from "@/components/PasswordForm";
+import { ThemeButton } from "@/components/ThemeButton";
 import { api, useApi, type PendingReport, type Profile, type ServiceStatus } from "@/lib/api";
 import { ROLES } from "@/lib/labels";
 
@@ -69,6 +70,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <p className="brand"><Logo size={30} /> AfriScope</p>
           <CommandBar pages={pages} />
           <ModelStatus />
+          <ThemeButton />
           <details className="account">
             <summary aria-label="Mon compte">{profile.email.slice(0, 2).toUpperCase()}</summary>
             <div>

@@ -7,11 +7,15 @@ export const metadata: Metadata = {
   title: "AfriScope AI",
   description: "L'intelligence opérationnelle des entreprises africaines",
 };
-export const viewport: Viewport = { themeColor: "#0a0d0e", colorScheme: "dark" };
+export const viewport: Viewport = { colorScheme: "dark light" };
+
+// Avant le premier affichage, pour éviter un éclair sombre en thème clair.
+const THEME = 'try{document.documentElement.dataset.theme=localStorage.getItem("theme")==="light"?"light":"dark"}catch{}';
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="fr">
+    <html lang="fr" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head>
       <body>{children}</body>
     </html>
   );
