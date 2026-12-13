@@ -10,12 +10,18 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   awaiting_validation: { label: "En attente de validation", tone: "warn" },
 };
 
+// Le document n'est pas en cause : le dire évite de chercher au mauvais endroit.
+const REASONS: typeof STATUS = {
+  permission: { label: "Droits insuffisants", tone: "warn" },
+  out_of_scope: { label: "Demande non prise en charge", tone: "warn" },
+};
+
 type OpenSource = (source: Opened) => void;
 const toSource = (c: Citation): Opened => ({ id: c.document_id, filename: c.filename, page: c.page_start });
 
 export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSource }) {
   const { details, citations } = message;
-  const status = details.status ? STATUS[details.status] : undefined;
+  const status = (details.status === "abstained" && REASONS[details.reason ?? ""]) || STATUS[details.status ?? ""];
   const facts = details.facts ?? [];
   // La réponse est souvent la suite des faits : ils s'affichent alors une seule fois, avec leurs sources.
   const statements = [...facts, ...(details.deductions ?? [])].map((item) => item.text).join("\n");
@@ -23,6 +29,7 @@ export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSour
   const verified = facts.filter((fact) => fact.verified).length;
   return (
     <article className="answer">
+      {details.understood ? <p className="understood">Question comprise : {typeset(details.understood)}</p> : null}
       {status ? <span className={`chip ${status.tone}`}>{status.label}</span> : null}
       {listed ? <Statements items={facts} citations={citations} onOpen={onOpen} /> : <p className="text">{typeset(message.content)}</p>}
       {facts.length ? (

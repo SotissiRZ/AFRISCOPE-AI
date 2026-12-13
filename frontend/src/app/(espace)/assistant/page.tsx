@@ -117,8 +117,8 @@ function Assistant() {
           <div ref={end} />
         </div>
         <div className="dock">
-          <Composer value={question} onChange={setQuestion} onSent={sent} conversationId={id} disabled={conversation?.pending} />
-          <p className="muted">Chaque question est traitée seule : rappelez le contexte si nécessaire.</p>
+          <Composer value={question} onChange={setQuestion} onSent={sent} conversationId={id} disabled={conversation?.pending}
+            placeholder={id ? "Posez une question de suite, par exemple « Et le mois précédent ? »" : undefined} />
         </div>
       </section>
       {opened ? <Viewer opened={opened} onClose={() => setOpened(null)} /> : null}

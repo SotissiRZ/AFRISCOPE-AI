@@ -88,6 +88,8 @@ export type Message = {
   citations: Citation[];
   details: {
     status?: string;
+    understood?: string;
+    reason?: string;
     facts?: Statement[];
     deductions?: Statement[];
     contradictions?: string[];
