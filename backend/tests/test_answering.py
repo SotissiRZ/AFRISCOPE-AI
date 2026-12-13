@@ -231,3 +231,23 @@ def test_a_written_date_proves_the_same_date_in_figures_only() -> None:
     for day, verified in (("01/04/2026", True), ("01/05/2026", False)):
         facts = [{"enonce": f"Le contrat AssurFlotte finit le {day}.", "sources": [1]}]
         assert validate_answer(model_output(faits=facts), source).facts[0].verified is verified
+
+
+QUARTER = "Budget et réalisation du premier trimestre 2026\n| Loyers | 9 000 000 | 9 000 000 |"
+
+
+@pytest.mark.parametrize(
+    ("statement", "source", "verified"),
+    [
+        ("Le loyer annuel du siège est de 9 000 000 FCFA.", QUARTER, False),  # vu en conditions réelles
+        ("Les loyers coûtent 9 000 000 FCFA par an.", QUARTER, False),
+        ("Les loyers mensuels sont de 9 000 000 FCFA.", QUARTER, False),
+        ("Les loyers trimestriels sont de 9 000 000 FCFA.", QUARTER, True),
+        ("Les loyers sont de 9 000 000 FCFA.", QUARTER, True),
+        ("Le coût annuel est de 9 000 000 FCFA.", "Prix : 9 000 000 FCFA par an.", True),
+        ("Le forfait mensuel est de 50 000 FCFA.", "50 000 FCFA chaque mois.", True),
+    ],
+)
+def test_a_period_absent_from_the_source_is_flagged(statement: str, source: str, verified: bool) -> None:
+    data = model_output(faits=[{"enonce": statement, "sources": [1]}])
+    assert validate_answer(data, [passage(source)]).facts[0].verified is verified
