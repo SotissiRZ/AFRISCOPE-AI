@@ -29,6 +29,8 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
 
+Présenter le projet : [docs/demo.md](docs/demo.md), un déroulé de 15 minutes testé et chronométré.
+
 ## Prérequis
 
 - Python 3.13 (éviter 3.15 : roues ML pas toujours disponibles)
