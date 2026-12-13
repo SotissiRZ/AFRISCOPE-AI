@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { AfricaMap } from "@/components/AfricaMap";
 import { Logo } from "@/components/Logo";
+import { PasswordInput } from "@/components/PasswordInput";
 import { api, errorMessage } from "@/lib/api";
 
 export default function LoginPage() {
@@ -40,7 +41,7 @@ export default function LoginPage() {
         <label htmlFor="email">Adresse e-mail</label>
         <input id="email" name="email" type="email" autoComplete="username" required autoFocus />
         <label htmlFor="password">Mot de passe</label>
-        <input id="password" name="password" type="password" autoComplete="current-password" required />
+        <PasswordInput id="password" name="password" autoComplete="current-password" required />
         {error ? <p className="notice bad" role="alert">{error}</p> : null}
         <button className="primary" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
         <p className="muted small">Mot de passe oublié ? Votre administrateur peut en générer un nouveau.</p>

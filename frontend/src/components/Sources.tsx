@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
+import { PasswordInput } from "@/components/PasswordInput";
 import { api, errorMessage, useApi, type DataSource, type Department } from "@/lib/api";
 import { CLASSIFICATIONS } from "@/lib/labels";
 
@@ -75,7 +76,7 @@ export function Sources({ departments }: { departments: Department[] }) {
           </div>
           <div>
             <label htmlFor="secret">Mot de passe</label>
-            <input id="secret" name="password" type="password" required maxLength={256} autoComplete="new-password" />
+            <PasswordInput id="secret" name="password" required maxLength={256} autoComplete="new-password" />
           </div>
           <button className="primary" disabled={busy}>{busy ? "Connexion…" : "Connecter"}</button>
           <p className="muted">Utilisez un compte qui n&apos;a que le droit de lecture. Le mot de passe est enregistré chiffré.</p>
