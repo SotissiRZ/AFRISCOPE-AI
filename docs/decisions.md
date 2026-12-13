@@ -45,6 +45,8 @@ Mis à jour à la fin de la phase 8 (2026-12-03).
 | Bases de données des entreprises | Une table ou une vue choisie par l'administrateur devient un document ; aucune requête écrite par le modèle | Lecture seule par construction, mêmes droits et mêmes citations que les autres documents |
 | Mots de passe des bases externes | Chiffrés (Fernet), clé dans `data/secret.key`, hors de la base et des sauvegardes | Une copie de la base ne suffit pas à les lire ; à ressaisir après une restauration sur une autre machine |
 | Analyse des ventes | Demande, période et regroupement reconnus par des règles ; totaux calculés sur toutes les lignes du fichier | Un modèle qui lit quelques lignes donnerait un total faux ; réponse en moins d'une seconde |
+| Mémoire de conversation | Une question de suite est réécrite en question complète, affichée à l'utilisateur, puis suit le circuit habituel | Les réponses passées servent à comprendre, jamais de preuve. Mesuré : 24/24 (`scripts.evaluate_memory`) |
+| Questions sur la conversation | Rappel écrit par le code à partir des échanges | Réponse immédiate, sans rien inventer |
 | Formats sans pages | Word, CSV et texte : lecture dans le navigateur sans script ; Excel : une feuille compte pour une page | Même lien vers la source que pour un PDF |
 
 ## Points à trancher

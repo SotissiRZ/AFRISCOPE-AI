@@ -80,7 +80,8 @@ Les 26 autres questions n'ont pas été remesurées après ce plafonnement.
   20 000 lignes. Au-delà, créer dans la base une vue qui la résume.
 - Les échéances et les indicateurs sont lus dans les tableaux des documents. Le passage du
   résultat prévu au réalisé n'apparaît que si les postes s'additionnent exactement.
-- Chaque question est traitée seule, sans mémoire des précédentes.
+- L'assistant suit une conversation, pas les autres : « Nouvelle question » repart de zéro. Il relit les
+  trois derniers échanges, ce qui ajoute en général 7 à 20 secondes à une question de suite.
 - Une réponse prend une à deux minutes sur CPU, et les questions de tous les utilisateurs
   passent l'une après l'autre.
 - Un responsable peut valider un rapport qu'il a lui-même demandé (voir

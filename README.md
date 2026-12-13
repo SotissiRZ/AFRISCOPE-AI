@@ -25,6 +25,7 @@ agentique orchestrée. Local-first, open source, sans dépendance obligatoire à
 | 11 | Rapports chiffrés sur les ventes et le budget | ✅ |
 | 12 | Réponses plus courtes et plus rapides | ✅ |
 | 13 | Lecture des PDF numérisés (OCR) | ✅ voir [docs/phase13-ocr.md](docs/phase13-ocr.md) |
+| 14 | Mémoire de la conversation : questions de suite et rappel | ✅ voir [docs/decisions.md](docs/decisions.md) |
 
 MVP pilote : département **Finance**, langue **français**, corpus **fictif**.
 Décisions et points ouverts : [docs/decisions.md](docs/decisions.md).
@@ -120,6 +121,7 @@ Les mêmes fonctions en ligne de commande, pour les essais et les mesures :
 .venv\Scripts\python -m scripts.ask --org kora --mode workflow "Quel est le solde de trésorerie au 31 mars 2026 ?"
 .venv\Scripts\python -m scripts.ask --org kora --mode workflow --validateur dg "Rédige une note sur la trésorerie"
 .venv\Scripts\python -m scripts.evaluate_routing   # exactitude du superviseur
+.venv\Scripts\python -m scripts.evaluate_memory    # compréhension des questions de suite
 
 # Analyse budgétaire (phase 6) : écarts calculés par le code
 .venv\Scripts\python -m scripts.ask --org kora --mode workflow "Quels postes dépassent le budget du premier trimestre ?"
