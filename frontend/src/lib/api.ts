@@ -35,7 +35,9 @@ export async function api<T>(path: string, { method, json, form }: Options = {})
 
 export function useApi<T>(path: string | null, refresh?: (data: T | undefined) => number) {
   return useSWR<T, ApiError>(path, (key: string) => api<T>(key), {
-    refreshInterval: refresh,
+    // Nouvelle fonction à chaque rendu : SWR ne relance un minuteur arrêté que si elle change.
+    refreshInterval: refresh && ((data) => refresh(data)),
+    dedupingInterval: 500,
     shouldRetryOnError: (error) => error.status === 0,
   });
 }

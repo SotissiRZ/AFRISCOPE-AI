@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Composer } from "@/components/Composer";
 import { can, canAnalyze, useProfile } from "@/components/Shell";
 import { Sales } from "@/components/Sales";
+import { Suggestions } from "@/components/Suggestions";
 import { Timeline } from "@/components/Timeline";
-import { useApi, type BudgetLine, type BudgetTable, type Deadline, type DocumentItem, type PendingReport, type SalesTable } from "@/lib/api";
+import { useApi, type BudgetLine, type BudgetTable, type ConversationItem, type Deadline, type DocumentItem, type PendingReport, type SalesTable } from "@/lib/api";
 import { documentUrl, formatAmount, formatPercent, formatShort, formatSigned, pageLabel } from "@/lib/labels";
 import { decisions, reconcile, type Decision, type Step, type Totals } from "@/lib/pilotage";
 
@@ -34,6 +36,7 @@ export default function OverviewPage() {
 
   return (
     <main>
+      {can(profile, "chat:use") ? <Ask /> : null}
       <div className="head">
         <div>
           <h1>{table ? headline(table.lines, bridge?.result) : "Pilotage"}</h1>
@@ -56,28 +59,42 @@ export default function OverviewPage() {
       </div>
       {bridge ? <Indicators totals={bridge.totals} /> : null}
       <div className="board">
-        <section className="panel">
-          {table ? (
-            <>
-              <h2>{bridge ? "Du résultat prévu au résultat réalisé" : "Écarts par poste"}</h2>
-              <Cascade steps={bridge?.steps ?? table.lines.map(asStep)} />
-              <Issues table={table} />
-            </>
-          ) : (
-            <>
-              <h2>Résultats</h2>
-              <p className="muted">
-                <Link href="/documents">Importez un rapport ou un fichier Excel</Link> dont un tableau a une colonne budget et une
-                colonne réalisé : les indicateurs apparaîtront ici.
-              </p>
-            </>
-          )}
-        </section>
+        <div>
+          <section className="panel">
+            {table ? (
+              <>
+                <h2>{bridge ? "Du résultat prévu au résultat réalisé" : "Écarts par poste"}</h2>
+                <Cascade steps={bridge?.steps ?? table.lines.map(asStep)} />
+                <Issues table={table} />
+              </>
+            ) : (
+              <>
+                <h2>Résultats</h2>
+                <p className="muted">
+                  <Link href="/documents">Importez un rapport ou un fichier Excel</Link> dont un tableau a une colonne budget et une
+                  colonne réalisé : les indicateurs apparaîtront ici.
+                </p>
+              </>
+            )}
+          </section>
+          {sales?.length ? <Sales tables={sales} /> : null}
+        </div>
         <Queue items={queue} />
       </div>
-      {sales?.length ? <Sales tables={sales} /> : null}
       {deadlines?.length ? <Timeline contracts={deadlines} /> : null}
     </main>
+  );
+}
+
+function Ask() {
+  const router = useRouter();
+  const [question, setQuestion] = useState("");
+  const open = ({ id }: ConversationItem) => router.push(`/assistant?c=${id}`);
+  return (
+    <section className="ask" aria-label="Poser une question">
+      <Composer value={question} onChange={setQuestion} onSent={open} placeholder="Que voulez-vous savoir sur votre entreprise ?" />
+      <Suggestions onSent={open} />
+    </section>
   );
 }
 

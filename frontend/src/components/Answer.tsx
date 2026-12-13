@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { SourceLink, type Opened } from "@/components/Viewer";
 import type { Citation, Message, Statement } from "@/lib/api";
@@ -36,6 +37,9 @@ export function Answer({ message, onOpen }: { message: Message; onOpen: OpenSour
       <Notes title="Contradictions entre sources" items={details.contradictions} />
       <Notes title="Informations manquantes" items={details.missing_information} />
       <Notes title="À vérifier" items={details.warnings} />
+      {details.status === "awaiting_validation" ? (
+        <Link className="button" href="/rapports"><Icon name="reports" /> Lire et valider le rapport</Link>
+      ) : null}
       {citations.length > 0 ? (
         <ul className="sources" aria-label="Sources">
           {citations.map((citation) => (

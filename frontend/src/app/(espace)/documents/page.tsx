@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type DragEvent, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
 import { can, useProfile } from "@/components/Shell";
 import { SourceLink, Viewer, type Opened } from "@/components/Viewer";
@@ -8,6 +8,8 @@ import { api, errorMessage, useApi, type Department, type DocumentItem } from "@
 import { CLASSIFICATIONS, DOCUMENT_STATUS, fold, formatDate, formatSize } from "@/lib/labels";
 
 const inProgress = (doc: DocumentItem) => doc.status === "received" || doc.status === "processing";
+
+const extension = (filename: string) => filename.split(".").pop()?.toLowerCase() ?? "";
 
 export default function DocumentsPage() {
   const profile = useProfile();
@@ -20,6 +22,8 @@ export default function DocumentsPage() {
   const [importing, setImporting] = useState(false);
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [dropped, setDropped] = useState<FileList | null>(null);
   const uploads = can(profile, "documents:upload");
   const choosesDepartment = can(profile, "organization:manage");
   const departmentName = new Map(departments?.map((d) => [d.id, d.name]));
@@ -47,6 +51,22 @@ export default function DocumentsPage() {
     setSending(false);
   }
 
+  function drag(event: DragEvent, over: boolean) {
+    if (!uploads || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDropping(over);
+  }
+
+  // Le niveau d'accès reste à choisir : déposer remplit le formulaire, sans envoyer.
+  function drop(event: DragEvent) {
+    drag(event, false);
+    if (!uploads || !event.dataTransfer.files.length) return;
+    const one = new DataTransfer();
+    one.items.add(event.dataTransfer.files[0]);
+    setDropped(one.files);
+    setImporting(true);
+  }
+
   function remove(doc: DocumentItem) {
     if (window.confirm(`Supprimer définitivement « ${doc.filename} » ?`)) {
       setOpened(null);
@@ -55,13 +75,14 @@ export default function DocumentsPage() {
   }
 
   return (
-    <main className={opened ? "reading" : undefined}>
+    <main className={[opened ? "reading" : "", dropping ? "dropping" : ""].join(" ")}
+      onDragOver={(event) => drag(event, true)} onDragLeave={(event) => drag(event, false)} onDrop={drop}>
       <div>
         <div className="head">
           <h1>Documents</h1>
           <input type="search" aria-label="Filtrer les documents" placeholder="Filtrer" value={search} onChange={(e) => setSearch(e.target.value)} />
           {uploads ? (
-            <button className={importing ? "" : "primary"} aria-expanded={importing} onClick={() => setImporting(!importing)}>
+            <button className={importing ? "" : "primary"} aria-expanded={importing} onClick={() => { setDropped(null); setImporting(!importing); }}>
               {importing ? "Annuler" : <><Icon name="plus" /> Importer un fichier</>}
             </button>
           ) : null}
@@ -70,7 +91,7 @@ export default function DocumentsPage() {
           <form className="panel row" onSubmit={upload}>
             <div>
               <label htmlFor="file">PDF, Word, Excel, CSV ou texte</label>
-              <input id="file" name="file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md" required />
+              <input id="file" name="file" type="file" ref={(input) => { if (input && dropped && input.files !== dropped) input.files = dropped; }} onChange={() => setDropped(null)} accept=".pdf,.docx,.xlsx,.csv,.txt,.md" required />
             </div>
             <div>
               <label htmlFor="classification">Accès</label>
@@ -92,6 +113,11 @@ export default function DocumentsPage() {
             <button className="primary" disabled={sending}>{sending ? "Envoi…" : "Importer"}</button>
           </form>
         ) : null}
+        {uploads && !importing ? (
+          <button className="drop" onClick={() => setImporting(true)}>
+            <Icon name="upload" /> Glissez un fichier ici ou cliquez : PDF (même numérisé), Word, Excel, CSV ou texte
+          </button>
+        ) : null}
         {failure || error ? <p className="notice bad" role="alert">{failure || error?.message}</p> : null}
         {documents?.length === 0 ? <p className="muted">Aucun document accessible pour le moment.</p> : null}
         {documents?.length && !shown?.length ? <p className="muted">Aucun document ne correspond à « {search} ».</p> : null}
@@ -108,6 +134,7 @@ export default function DocumentsPage() {
                 {shown.map((doc) => (
                   <tr key={doc.id} aria-current={opened?.id === doc.id ? "true" : undefined}>
                     <th scope="row">
+                      <span className={`type ${extension(doc.filename)}`}>{extension(doc.filename)}</span>
                       <SourceLink source={{ id: doc.id, filename: doc.filename, page: null }} onOpen={setOpened}>{doc.filename}</SourceLink>
                     </th>
                     <td>

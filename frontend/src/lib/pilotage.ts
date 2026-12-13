@@ -66,7 +66,10 @@ export function decisions(reports: PendingReport[], deadlines: Deadline[], docum
     return [];
   });
   return [
-    ...reports.map((report): Decision => ({ key: report.execution_id, title: "Rapport à valider", detail: report.title, tone: "", href: "/rapports" })),
+    ...(reports.length ? [{
+      key: "reports", title: reports.length > 1 ? `${reports.length} rapports à valider` : "Rapport à valider",
+      detail: [...new Set(reports.map((report) => report.title))].join(", "), tone: "" as const, href: "/rapports",
+    }] : []),
     ...contracts.sort((a, b) => a.order - b.order),
     ...documents.filter((doc) => doc.status === "error").map((doc): Decision => ({
       key: doc.id, title: "Document non indexé", detail: doc.filename, tone: "bad", href: "/documents",

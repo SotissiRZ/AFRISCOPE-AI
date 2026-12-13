@@ -1,21 +1,27 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { Answer } from "@/components/Answer";
 import { Composer } from "@/components/Composer";
 import { Icon } from "@/components/Icon";
-import { can, canAnalyze, useProfile } from "@/components/Shell";
+import { can, useProfile } from "@/components/Shell";
+import { Suggestions } from "@/components/Suggestions";
 import { SourceLink, Viewer, type Opened } from "@/components/Viewer";
-import { useApi, type Conversation, type ConversationItem, type DocumentItem, type Profile } from "@/lib/api";
+import { useApi, type Conversation, type ConversationItem, type DocumentItem } from "@/lib/api";
 import { formatDate, typeset } from "@/lib/labels";
 
-const EXAMPLES: { text: string; hint: string; visible: (profile: Profile) => boolean }[] = [
-  { text: "Quels postes dépassent le budget ?", hint: "Écarts calculés, sans estimation", visible: canAnalyze },
-  { text: "Quels contrats arrivent à échéance cette année ?", hint: "Dates et préavis avec leur source", visible: () => true },
-  { text: "Qui doit approuver un achat de 3 millions de FCFA ?", hint: "Règle et page de la procédure", visible: () => true },
-  { text: "Rédige une note sur la trésorerie", hint: "Brouillon soumis à validation", visible: (p) => can(p, "reports:create") },
-];
+/** Un calcul répond aussitôt, une lecture de documents prend des minutes : relire souvent au début seulement. */
+const refresh = (data?: Conversation) => {
+  if (!data?.pending) return 0;
+  return Date.now() - Date.parse(data.messages.at(-1)?.created_at ?? "") < 10_000 ? 700 : 3000;
+};
+
+function period(value: string): string {
+  const now = new Date();
+  const days = (Number(new Date(now.getFullYear(), now.getMonth(), now.getDate())) - Date.parse(value)) / 86_400_000;
+  return days <= 0 ? "Aujourd'hui" : days <= 7 ? "Sept derniers jours" : "Plus ancien";
+}
 
 export default function AssistantPage() {
   return (
@@ -33,7 +39,7 @@ function Assistant() {
   const { data: documents } = useApi<DocumentItem[]>(can(profile, "documents:read") ? "/documents" : null);
   const { data: conversation, error, mutate } = useApi<Conversation>(
     id ? `/conversations/${id}` : null,
-    (data) => (data?.pending ? 3000 : 0),
+    refresh,
   );
   const [question, setQuestion] = useState("");
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -51,11 +57,6 @@ function Assistant() {
     void reloadList();
   }
 
-  function choose(text: string) {
-    setQuestion(text);
-    document.getElementById("question")?.focus();
-  }
-
   function show(conversationId: string | null) {
     setOpened(null);
     router.replace(conversationId ? `/assistant?c=${conversationId}` : "/assistant");
@@ -65,12 +66,18 @@ function Assistant() {
     <main className={opened ? "assistant reading" : "assistant"}>
       <section className="conversations" aria-label="Conversations">
         <button onClick={() => show(null)}><Icon name="plus" /> Nouvelle question</button>
-        {conversations?.map((item) => (
-          <button key={item.id} className="item" aria-current={item.id === id ? "true" : undefined} onClick={() => show(item.id)}>
-            <span className="name">{item.title}</span>
-            <span className="muted">{formatDate(item.created_at)}</span>
-          </button>
-        ))}
+        {conversations?.map((item, index) => {
+          const title = period(item.created_at);
+          const first = index === 0 || title !== period(conversations[index - 1].created_at);
+          return (
+            <Fragment key={item.id}>
+              {first ? <h2>{title}</h2> : null}
+              <button className="item" title={formatDate(item.created_at)} aria-current={item.id === id ? "true" : undefined} onClick={() => show(item.id)}>
+                <span className="name">{item.title}</span>
+              </button>
+            </Fragment>
+          );
+        })}
       </section>
       <section className="thread">
         <div className="messages" aria-live="polite">
@@ -80,13 +87,7 @@ function Assistant() {
               <p className="muted">
                 Chaque réponse cite la page d&apos;où elle vient. Si vos documents ne disent rien, l&apos;assistant le dit.
               </p>
-              <ul>
-                {EXAMPLES.filter((example) => example.visible(profile)).map(({ text, hint }) => (
-                  <li key={text}>
-                    <button onClick={() => choose(text)}><strong>{typeset(text)}</strong> <span className="muted">{hint}</span></button>
-                  </li>
-                ))}
-              </ul>
+              <Suggestions onSent={sent} />
               {indexed.length ? (
                 <>
                   <h2>Documents consultables avec votre compte</h2>
@@ -136,8 +137,12 @@ function Waiting({ since }: { since?: string }) {
     <div className="waiting" role="status">
       <span className="scope" aria-hidden="true"><i /><i /><i /></span>
       <p>
-        <strong>Lecture de vos documents</strong> <span aria-hidden="true">{seconds} s</span>
-        <span className="muted block">En général deux à trois minutes. Vous pouvez quitter cette page.</span>
+        <strong>Recherche dans vos documents</strong> <span aria-hidden="true">{seconds} s</span>
+        {seconds > 4 ? (
+          <span className="muted block">
+            Une réponse rédigée prend une à trois minutes sur cet ordinateur. Vous pouvez quitter cette page : elle vous attendra ici.
+          </span>
+        ) : null}
       </p>
     </div>
   );

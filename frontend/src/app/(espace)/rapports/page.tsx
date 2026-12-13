@@ -14,7 +14,7 @@ export default function ReportsPage() {
   const { data: pending } = useApi<PendingReport[]>(validates ? "/reports/pending" : null);
   const { data: reports, error } = useApi<ReportItem[]>("/reports");
   const [chosen, setChosen] = useState<string | null>(null);
-  const drafts = pending ?? [];
+  const drafts = [...(pending ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const decided = reports ?? [];
   const ids = [...drafts.map((d) => d.execution_id), ...decided.map((r) => r.id)];
   const current = chosen && ids.includes(chosen) ? chosen : ids[0];
@@ -42,7 +42,7 @@ export default function ReportsPage() {
         ) : null}
       </section>
       <section className="desk">
-        {draft ? <Draft key={draft.execution_id} draft={draft} /> : null}
+        {draft ? <Draft key={draft.execution_id} draft={draft} onDecided={setChosen} /> : null}
         {report ? <Decided key={report.id} report={report} /> : null}
       </section>
     </main>
@@ -81,7 +81,7 @@ function Decided({ report }: { report: ReportItem }) {
   );
 }
 
-function Draft({ draft }: { draft: PendingReport }) {
+function Draft({ draft, onDecided }: { draft: PendingReport; onDecided: (id: string | null) => void }) {
   const { mutate } = useSWRConfig();
   const [comment, setComment] = useState("");
   const [failure, setFailure] = useState("");
@@ -97,7 +97,9 @@ function Draft({ draft }: { draft: PendingReport }) {
       setBusy(false);
       return;
     }
-    await Promise.all([mutate("/reports"), mutate("/reports/pending")]);
+    // La liste commence par la dernière décision : on reste sur ce rapport, prêt à télécharger.
+    const [reports] = await Promise.all([mutate<ReportItem[]>("/reports"), mutate("/reports/pending")]);
+    onDecided(reports?.[0]?.id ?? null);
   }
 
   return (

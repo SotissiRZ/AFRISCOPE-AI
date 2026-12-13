@@ -10,9 +10,10 @@ type Props = {
   onSent: (conversation: ConversationItem) => unknown;
   conversationId?: string | null;
   disabled?: boolean;
+  placeholder?: string;
 };
 
-export function Composer({ value, onChange, onSent, conversationId = null, disabled = false }: Props) {
+export function Composer({ value, onChange, onSent, conversationId = null, disabled = false, placeholder = "Posez votre question" }: Props) {
   const [failure, setFailure] = useState("");
   const [sending, setSending] = useState(false);
   const blocked = disabled || sending || !value.trim();
@@ -49,7 +50,7 @@ export function Composer({ value, onChange, onSent, conversationId = null, disab
         <textarea
           id="question"
           aria-label="Votre question"
-          placeholder="Posez votre question"
+          placeholder={placeholder}
           rows={1}
           maxLength={2000}
           value={value}
