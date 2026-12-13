@@ -60,7 +60,9 @@ def test_graph_declares_the_expected_transitions() -> None:
     graph = build_graph().get_graph()
     edges = {(e.source, e.target) for e in graph.edges}
     assert edges == {
-        ("__start__", "supervise"),
+        ("__start__", "recall"),
+        ("recall", "supervise"),
+        ("recall", "finalize"),
         ("supervise", "retrieve"),
         ("supervise", "refuse"),
         ("supervise", "analyze"),

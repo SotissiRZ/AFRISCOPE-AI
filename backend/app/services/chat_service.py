@@ -25,6 +25,7 @@ from app.database.models import (
     Message,
     MessageRole,
 )
+from app.agents.memory_agent import MAX_RECAP, Exchange
 from app.agents.reporting_agent import ReportDraft
 from app.agents.workflow import ValidationNotFound
 from app.rag.answering import AnswerStatus, RagAnswer, outcome_steps
@@ -32,6 +33,8 @@ from app.services import audit
 
 MAX_QUESTION_CHARS = 2000
 MAX_CONVERSATIONS = 50  # les plus récentes
+# Motifs utiles à l'affichage ; les autres sont techniques et restent dans la trace.
+SHOWN_REASONS = ("permission", "out_of_scope", "conversation")
 FAILURE_MESSAGE = "Une erreur interne a empêché de répondre. Reposez votre question."
 
 
@@ -75,6 +78,10 @@ def _details(answer: RagAnswer) -> dict:
     """Réponse détaillée, réaffichée avec la conversation. Le contenu d'un brouillon de
     rapport n'y figure pas : il n'est montré qu'à un validateur."""
     details: dict = {"status": answer.status.value, "warnings": answer.warnings}
+    if answer.reason in SHOWN_REASONS:
+        details["reason"] = answer.reason
+    if answer.understood:
+        details["understood"] = answer.understood
     if answer.report is not None:
         details["report_title"] = answer.report.get("title")
     if answer.status is AnswerStatus.ANSWERED:
@@ -136,17 +143,15 @@ class ChatService:
 
     def run(self, actor: Actor, execution: AgentExecution) -> RagAnswer:
         """Répond à la dernière question de la conversation."""
-        question = self.session.scalars(
-            select(Message.content)
-            .where(Message.conversation_id == execution.conversation_id, Message.role == MessageRole.USER)
-            .order_by(Message.created_at.desc())
-            .limit(1)
-        ).one()
+        question, history = self._exchanges(execution.conversation_id)
         execution.status = ExecutionStatus.RUNNING
         self.session.commit()
         start = time.perf_counter()
         try:
-            answer = self.pipeline.answer(actor, question)
+            if getattr(self.pipeline, "remembers", False):
+                answer = self.pipeline.answer(actor, question, history)
+            else:
+                answer = self.pipeline.answer(actor, question)
         except Exception:
             self.session.rollback()
             self.fail(execution)
@@ -187,6 +192,22 @@ class ChatService:
         )
         self.session.commit()
         return answer
+
+    def _exchanges(self, conversation_id: uuid.UUID) -> tuple[str, list[Exchange]]:
+        """Question à traiter, et les derniers échanges qui l'ont précédée."""
+        messages = self.session.scalars(
+            select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
+        ).all()
+        asked = [i for i, message in enumerate(messages) if message.role is MessageRole.USER]
+        history = []
+        for i in asked[:-1]:
+            reply = messages[i + 1]
+            # Question sans réponse, en erreur, ou simple rappel de la conversation : le sujet en
+            # cours reste celui d'avant.
+            skipped = reply.details.get("status") == AnswerStatus.FAILED.value or reply.details.get("reason") == "conversation"
+            if reply.role is MessageRole.ASSISTANT and not skipped:
+                history.append(Exchange(reply.details.get("understood") or messages[i].content, reply.content))
+        return messages[asked[-1]].content, history[-MAX_RECAP:]
 
     def fail(self, execution: AgentExecution, message: str = FAILURE_MESSAGE) -> None:
         """Clôt une exécution qui n'a pas abouti ; la conversation l'indique."""

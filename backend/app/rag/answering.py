@@ -170,6 +170,7 @@ class RagAnswer:
     tables: list[Table] = field(default_factory=list)  # chiffres calculés, sans modèle de langage
     # Rapport demandé : brouillon en attente (avec thread_id) ou décision enregistrée.
     report: dict[str, Any] | None = None
+    understood: str | None = None  # question de suite, telle que complétée d'après la conversation
 
     @property
     def is_list_of_statements(self) -> bool:

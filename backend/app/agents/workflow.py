@@ -1,6 +1,9 @@
 """Workflow orchestré avec LangGraph (cahier des charges 6.3, phase 5).
 
-    START ─► supervise ─┬─(hors périmètre)──────────────────────────► refuse ─┐
+    START ─► recall (question de suite complétée d'après la conversation)
+                ├─(question sur la conversation elle-même)─► finalize
+                ▼
+            supervise ─┬─(hors périmètre)──────────────────────────► refuse ─┐
                         ├─(ventes calculées)───────────────────────────────────┤
                         ├─(analyse)─► analyze ─┬─(écarts calculés)─────────────┤
                         │                      └─(aucun tableau adapté)─► retrieve
@@ -26,6 +29,7 @@ import operator
 import os
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Protocol, TypedDict
@@ -39,6 +43,7 @@ from langgraph.types import Command, interrupt
 
 from app.agents.finance_agent import analyze_budget, is_budget_report
 from app.agents.knowledge_agent import SEARCH, TOOL_FAILURE_MESSAGE
+from app.agents.memory_agent import Exchange, recap, understand
 from app.agents.reporting_agent import ReportDraft, draft_report, report_subject
 from app.agents.sales_agent import analyze_sales
 from app.agents.supervisor import ABOUT_MESSAGE, OUT_OF_SCOPE_MESSAGE, Intent, Routing, classify
@@ -121,6 +126,7 @@ class WorkflowState(TypedDict, total=False):
     organization_id: str
     requested_by: str
     question: str
+    understood: str  # question de suite, une fois complétée
     intent: str
     passages: list[RetrievedPassage]
     best_similarity: float
@@ -144,12 +150,33 @@ class WorkflowContext:
     retry_similarity: float = 0.83
     max_generation_attempts: int = 2
     use_supervisor: bool = True
+    history: tuple[Exchange, ...] = ()  # ici et non dans l'état : elle ne doit pas être enregistrée
 
 
 Ctx = Runtime[WorkflowContext]
 
 
 # --- Nœuds ------------------------------------------------------------------------------
+
+
+def recall(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
+    """Complète une question de suite, ou répond si elle porte sur la conversation elle-même."""
+    ctx = runtime.context
+    found = understand(ctx.model, state["question"], ctx.history)
+    if not ctx.history and not found.about_conversation:
+        return {}
+    step: dict[str, Any] = {
+        "step": "recall", "source": found.source, "changed": found.changed, "duration_s": round(found.duration_s, 3)
+    }
+    if found.error:
+        step["error"] = found.error
+    update: dict[str, Any] = {"timings": {"recall_s": found.duration_s}, "trace": [step]}
+    if found.about_conversation:
+        step["about_conversation"] = True
+        update["answer"] = RagAnswer(status=AnswerStatus.ANSWERED, answer=recap(ctx.history), reason="conversation")
+    if found.changed:
+        update |= {"question": found.question, "understood": found.question}
+    return update
 
 
 def supervise(state: WorkflowState, runtime: Ctx) -> dict[str, Any]:
@@ -360,6 +387,10 @@ def finalize(state: WorkflowState) -> dict[str, Any]:
 # --- Transitions ----------------------------------------------------------------------------
 
 
+def after_recall(state: WorkflowState) -> str:
+    return "finalize" if "answer" in state else "supervise"
+
+
 def after_supervise(state: WorkflowState) -> str:
     if "answer" in state:  # ventes déjà calculées
         return _with_figures(state)
@@ -396,6 +427,7 @@ def after_verify(state: WorkflowState) -> str:
 
 def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph = StateGraph(WorkflowState, context_schema=WorkflowContext)
+    graph.add_node("recall", recall)
     graph.add_node("supervise", supervise)
     graph.add_node("refuse", refuse)
     graph.add_node("analyze", analyze)
@@ -406,7 +438,8 @@ def build_graph(checkpointer: Any = None) -> CompiledStateGraph:
     graph.add_node("write_report_draft", write_report_draft)
     graph.add_node("request_validation", request_validation)
     graph.add_node("finalize", finalize)
-    graph.add_edge(START, "supervise")
+    graph.add_edge(START, "recall")
+    graph.add_conditional_edges("recall", after_recall, ["supervise", "finalize"])
     graph.add_conditional_edges("supervise", after_supervise, ["retrieve", "refuse", "analyze", "write_report_draft", "finalize"])
     graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "write_report_draft", "finalize"])
     graph.add_edge("refuse", "finalize")
@@ -431,6 +464,7 @@ class AssistantWorkflow:
     """Même interface que `RagPipeline` (`answer`), plus la reprise après validation."""
 
     name = "assistant_workflow"
+    remembers = True  # `answer` accepte les échanges précédents
 
     def __init__(
         self,
@@ -455,7 +489,7 @@ class AssistantWorkflow:
         self.use_supervisor = use_supervisor
         self.graph = build_graph(checkpointer or make_checkpointer())
 
-    def _context(self, actor: Actor) -> WorkflowContext:
+    def _context(self, actor: Actor, history: Sequence[Exchange] = ()) -> WorkflowContext:
         return WorkflowContext(
             actor=actor,
             tools=self.tools,
@@ -465,13 +499,14 @@ class AssistantWorkflow:
             retry_similarity=self.retry_similarity,
             max_generation_attempts=self.max_generation_attempts,
             use_supervisor=self.use_supervisor,
+            history=tuple(history),
         )
 
     @staticmethod
     def _config(thread_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
 
-    def answer(self, actor: Actor, question: str) -> RagAnswer:
+    def answer(self, actor: Actor, question: str, history: Sequence[Exchange] = ()) -> RagAnswer:
         start = time.perf_counter()
         thread_id = str(uuid.uuid4())
         initial: WorkflowState = {
@@ -485,15 +520,15 @@ class AssistantWorkflow:
             "trace": [],
         }
         try:
-            state = self._invoke(initial, thread_id, actor)
+            state = self._invoke(initial, thread_id, actor, history)
         except Exception:
             self._forget(thread_id)
             raise
         return self._result(state, thread_id, start)
 
-    def _invoke(self, value: Any, thread_id: str, actor: Actor) -> dict[str, Any]:
+    def _invoke(self, value: Any, thread_id: str, actor: Actor, history: Sequence[Exchange] = ()) -> dict[str, Any]:
         # « exit » : état enregistré une seule fois, à la pause ou à la fin.
-        return self.graph.invoke(value, self._config(thread_id), context=self._context(actor), durability="exit")
+        return self.graph.invoke(value, self._config(thread_id), context=self._context(actor, history), durability="exit")
 
     def _forget(self, thread_id: str) -> None:
         """Un point de sauvegarde contient des extraits de documents : il ne survit pas
@@ -531,6 +566,7 @@ class AssistantWorkflow:
     def _result(self, state: dict[str, Any], thread_id: str, start: float) -> RagAnswer:
         answer: RagAnswer = state["answer"]
         answer.trace = state["trace"]
+        answer.understood = state.get("understood")
         if state.get("__interrupt__"):
             draft: ReportDraft = state["report_draft"]
             answer.status = AnswerStatus.AWAITING_VALIDATION
